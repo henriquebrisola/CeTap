@@ -21,7 +21,7 @@ class RemoveAdsEntitlementEvaluatorTest {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
-                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_PRODUCT_ID),
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID),
                     isPurchased = true,
                     isPending = false,
                     isAcknowledged = false,
@@ -40,7 +40,7 @@ class RemoveAdsEntitlementEvaluatorTest {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
-                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_PRODUCT_ID),
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID),
                     isPurchased = true,
                     isPending = false,
                     isAcknowledged = true,
@@ -59,7 +59,7 @@ class RemoveAdsEntitlementEvaluatorTest {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
-                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_PRODUCT_ID),
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID),
                     isPurchased = false,
                     isPending = true,
                     isAcknowledged = false,

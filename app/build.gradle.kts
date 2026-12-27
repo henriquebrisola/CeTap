@@ -1,9 +1,39 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+val localProps = Properties().apply {
+    val localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.isFile) {
+        localPropsFile.inputStream().use { load(it) }
+    }
+}
+
+fun sha256Hex(input: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    return digest.joinToString(separator = "") { byte -> "%02x".format(byte) }
+}
+
+val adminUnlockSalt = localProps.getProperty("admin.unlock.salt")
+    ?: "com.cetap.app:admin-unlock:v1"
+val configuredAdminCode = (
+    localProps.getProperty("admin.unlock.code")
+        ?: System.getenv("CETAP_ADMIN_CODE")
+    )?.trim().orEmpty()
+
+val debugAdminUnlockHash = sha256Hex(
+    "$adminUnlockSalt:${configuredAdminCode.ifEmpty { "cetap-admin-dev" }}"
+)
+val releaseAdminUnlockHash = if (configuredAdminCode.isNotEmpty()) {
+    sha256Hex("$adminUnlockSalt:$configuredAdminCode")
+} else {
+    ""
 }
 
 android {
@@ -18,6 +48,7 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "ADMIN_UNLOCK_SALT", "\"$adminUnlockSalt\"")
     }
 
     buildTypes {
@@ -29,6 +60,7 @@ android {
                 "ADMOB_BANNER_AD_UNIT_ID",
                 "\"ca-app-pub-3940256099942544/9214589741\""
             )
+            buildConfigField("String", "ADMIN_UNLOCK_HASH", "\"$debugAdminUnlockHash\"")
         }
         release {
             // TODO: Replace with your real AdMob App ID and Banner Ad Unit ID before publishing.
@@ -38,6 +70,8 @@ android {
                 "ADMOB_BANNER_AD_UNIT_ID",
                 "\"ca-app-pub-3940256099942544/9214589741\""
             )
+            // Set admin.unlock.code=<your-secret> in local.properties (gitignored) before building release.
+            buildConfigField("String", "ADMIN_UNLOCK_HASH", "\"$releaseAdminUnlockHash\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

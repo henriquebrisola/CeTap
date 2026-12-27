@@ -11,20 +11,30 @@
     <string name="action_new_round">Nova rodada</string>
     <string name="winner_badge">1º</string>
 
-    <!-- Ads & Remove Ads in-app purchase -->
+    <!-- Ads, monthly subscription & admin free unlock -->
     <string name="remove_ads_chip">Remover anúncios</string>
+    <string name="admin_active_chip">Admin</string>
     <string name="remove_ads_dialog_title">Remover anúncios</string>
-    <string name="remove_ads_dialog_description">Apoie o ceTap e remova todos os anúncios permanentemente com um pagamento único.</string>
-    <string name="remove_ads_buy_with_price">Remover anúncios • %1$s</string>
-    <string name="remove_ads_buy_no_price">Remover anúncios</string>
-    <string name="remove_ads_restore">Restaurar compra</string>
+    <string name="remove_ads_dialog_description">Remova todos os anúncios do ceTap por R$ 10,00/mês. Renovação mensal automática — cancele quando quiser no Google Play.</string>
+    <string name="remove_ads_buy_with_price">Assinar • %1$s/mês</string>
+    <string name="remove_ads_buy_default">Assinar • R$ 10,00/mês</string>
+    <string name="remove_ads_restore">Restaurar assinatura</string>
     <string name="remove_ads_close">Fechar</string>
     <string name="billing_loading">Carregando…</string>
-    <string name="billing_purchase_success">Anúncios removidos! Obrigado pelo apoio.</string>
+    <string name="billing_purchase_success">Assinatura ativada! Anúncios removidos.</string>
     <string name="billing_purchase_pending">Pagamento pendente. Os anúncios serão removidos assim que for confirmado.</string>
-    <string name="billing_restore_success">Compra restaurada! Anúncios removidos.</string>
-    <string name="billing_restore_not_found">Nenhuma compra anterior encontrada nesta conta Google.</string>
-    <string name="billing_product_unavailable">Compra ainda indisponível no Google Play. Tente novamente mais tarde.</string>
+    <string name="billing_restore_success">Assinatura restaurada! Anúncios removidos.</string>
+    <string name="billing_restore_not_found">Nenhuma assinatura ativa encontrada nesta conta Google.</string>
+    <string name="billing_product_unavailable">Assinatura ainda indisponível no Google Play. Tente novamente mais tarde.</string>
     <string name="billing_unavailable">Google Play Billing indisponível neste dispositivo.</string>
-    <string name="billing_purchase_error">Não foi possível concluir a compra. Tente novamente.</string>
+    <string name="billing_purchase_error">Não foi possível concluir a assinatura. Tente novamente.</string>
+    <string name="admin_section_title">Acesso Admin</string>
+    <string name="admin_code_label">Código de administrador</string>
+    <string name="admin_unlock_action">Ativar grátis (Admin)</string>
+    <string name="admin_revoke_action">Desativar modo Admin</string>
+    <string name="admin_active_badge">Modo Admin ativo — anúncios desativados manualmente.</string>
+    <string name="billing_admin_unlock_success">Modo Admin ativado! Anúncios removidos gratuitamente.</string>
+    <string name="billing_admin_invalid_code">Código de administrador inválido.</string>
+    <string name="billing_admin_not_configured">Código de administrador não configurado neste build.</string>
+    <string name="billing_admin_revoked">Modo Admin desativado.</string>
 </resources>
