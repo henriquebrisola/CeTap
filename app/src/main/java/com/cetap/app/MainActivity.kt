@@ -50,12 +50,6 @@ class MainActivity : ComponentActivity() {
                     onRestorePurchases = {
                         billingManager.restorePurchases()
                     },
-                    onAdminUnlock = { code ->
-                        billingManager.unlockAsAdmin(code)
-                    },
-                    onAdminRevoke = {
-                        billingManager.revokeAdminUnlock()
-                    },
                     onDismissBillingMessage = {
                         billingManager.clearStatusMessage()
                     }

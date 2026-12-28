@@ -26,26 +26,20 @@ enum class BillingMessage {
     RESTORE_NOT_FOUND,
     PRODUCT_UNAVAILABLE,
     BILLING_UNAVAILABLE,
-    PURCHASE_ERROR,
-    ADMIN_UNLOCK_SUCCESS,
-    ADMIN_UNLOCK_INVALID_CODE,
-    ADMIN_UNLOCK_NOT_CONFIGURED,
-    ADMIN_UNLOCK_REVOKED
+    PURCHASE_ERROR
 }
 
 data class BillingUiState(
     val hasActiveSubscription: Boolean = false,
-    val isAdminUnlocked: Boolean = false,
     val formattedPrice: String? = null,
     val isLoadingProduct: Boolean = false,
     val isPurchasing: Boolean = false,
     val isRestoring: Boolean = false,
     val isPendingPurchase: Boolean = false,
-    val isAdminUnlockConfigured: Boolean = AdminUnlockVerifier.isConfigured(),
     val statusMessage: BillingMessage? = null
 ) {
     val adsRemoved: Boolean
-        get() = hasActiveSubscription || isAdminUnlocked
+        get() = hasActiveSubscription
 }
 
 /**
@@ -107,8 +101,7 @@ internal object RemoveAdsEntitlementEvaluator {
 
 /**
  * Manages the monthly "Remove Ads" Google Play subscription (R$ 10,00/month configured
- * in Play Console), automatic acknowledgment, subscription restoration, and an
- * independent admin-only manual free unlock.
+ * in Play Console), automatic acknowledgment, and subscription restoration.
  */
 class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
@@ -117,9 +110,7 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
     private val _uiState = MutableStateFlow(
         BillingUiState(
-            hasActiveSubscription = prefs.getBoolean(KEY_SUBSCRIPTION_ACTIVE, false),
-            isAdminUnlocked = prefs.getBoolean(KEY_ADMIN_UNLOCKED, false),
-            isAdminUnlockConfigured = AdminUnlockVerifier.isConfigured()
+            hasActiveSubscription = prefs.getBoolean(KEY_SUBSCRIPTION_ACTIVE, false)
         )
     )
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
@@ -239,41 +230,6 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
                     statusMessage = mapErrorToMessage(result.responseCode)
                 )
             }
-        }
-    }
-
-    fun unlockAsAdmin(code: String): Boolean {
-        if (!AdminUnlockVerifier.isConfigured()) {
-            _uiState.update {
-                it.copy(statusMessage = BillingMessage.ADMIN_UNLOCK_NOT_CONFIGURED)
-            }
-            return false
-        }
-
-        if (!AdminUnlockVerifier.verify(code)) {
-            _uiState.update {
-                it.copy(statusMessage = BillingMessage.ADMIN_UNLOCK_INVALID_CODE)
-            }
-            return false
-        }
-
-        setAdminUnlocked(true)
-        _uiState.update {
-            it.copy(
-                isAdminUnlocked = true,
-                statusMessage = BillingMessage.ADMIN_UNLOCK_SUCCESS
-            )
-        }
-        return true
-    }
-
-    fun revokeAdminUnlock() {
-        setAdminUnlocked(false)
-        _uiState.update {
-            it.copy(
-                isAdminUnlocked = false,
-                statusMessage = BillingMessage.ADMIN_UNLOCK_REVOKED
-            )
         }
     }
 
@@ -439,10 +395,6 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
         prefs.edit { putBoolean(KEY_SUBSCRIPTION_ACTIVE, active) }
     }
 
-    private fun setAdminUnlocked(unlocked: Boolean) {
-        prefs.edit { putBoolean(KEY_ADMIN_UNLOCKED, unlocked) }
-    }
-
     private fun mapErrorToMessage(responseCode: Int): BillingMessage {
         return when (responseCode) {
             BillingClient.BillingResponseCode.BILLING_UNAVAILABLE,
@@ -473,6 +425,5 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
         private const val PREFS_NAME = "cetap_billing_prefs"
         private const val KEY_SUBSCRIPTION_ACTIVE = "subscription_active"
-        private const val KEY_ADMIN_UNLOCKED = "admin_unlocked"
     }
 }

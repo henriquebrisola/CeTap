@@ -87,15 +87,12 @@ fun FingerPickerScreen(
     billingState: BillingUiState = BillingUiState(),
     onPurchaseRemoveAds: () -> Unit = {},
     onRestorePurchases: () -> Unit = {},
-    onAdminUnlock: (String) -> Boolean = { false },
-    onAdminRevoke: () -> Unit = {},
     onDismissBillingMessage: () -> Unit = {}
 ) {
     var pickerState by remember { mutableStateOf(engine.initialState()) }
     var nowMillis by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var cooldownReady by remember { mutableStateOf(false) }
     var showRemoveAdsDialog by remember { mutableStateOf(false) }
-    var openDialogInAdminMode by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
     val uriHandler = LocalUriHandler.current
@@ -304,10 +301,9 @@ fun FingerPickerScreen(
             }
         }
 
-        // Subtle "Remove Ads" (or discreet "Admin" toggle when admin mode is active) in the top-right while idle
+        // Subtle "Remove Ads" chip in the top-right while idle
         androidx.compose.animation.AnimatedVisibility(
-            visible = pickerState.phase == PickerPhase.IDLE &&
-                (!billingState.adsRemoved || billingState.isAdminUnlocked),
+            visible = pickerState.phase == PickerPhase.IDLE && !billingState.adsRemoved,
             enter = fadeIn(tween(250)),
             exit = fadeOut(tween(150)),
             modifier = Modifier
@@ -315,30 +311,20 @@ fun FingerPickerScreen(
                 .statusBarsPadding()
                 .padding(top = 14.dp, end = 16.dp)
         ) {
-            val isAdminBadgeOnly = billingState.isAdminUnlocked && !billingState.hasActiveSubscription
             OutlinedButton(
-                onClick = {
-                    openDialogInAdminMode = isAdminBadgeOnly
-                    showRemoveAdsDialog = true
-                },
+                onClick = { showRemoveAdsDialog = true },
                 shape = RoundedCornerShape(999.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = AppSurface.copy(alpha = if (isAdminBadgeOnly) 0.55f else 0.85f),
-                    contentColor = if (isAdminBadgeOnly) AppMutedText else AppAccent
+                    containerColor = AppSurface.copy(alpha = 0.85f),
+                    contentColor = AppAccent
                 ),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (isAdminBadgeOnly) {
-                        AppMutedText.copy(alpha = 0.35f)
-                    } else {
-                        AppAccent.copy(alpha = 0.55f)
-                    }
+                    color = AppAccent.copy(alpha = 0.55f)
                 )
             ) {
                 Text(
-                    text = stringResource(
-                        if (isAdminBadgeOnly) R.string.admin_active_chip else R.string.remove_ads_chip
-                    ),
+                    text = stringResource(R.string.remove_ads_chip),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold
                     )
@@ -436,14 +422,10 @@ fun FingerPickerScreen(
     if (showRemoveAdsDialog) {
         RemoveAdsDialog(
             billingState = billingState,
-            startWithAdminPanelOpen = openDialogInAdminMode,
             onPurchaseClick = onPurchaseRemoveAds,
             onRestoreClick = onRestorePurchases,
-            onAdminUnlock = onAdminUnlock,
-            onAdminRevoke = onAdminRevoke,
             onDismiss = {
                 showRemoveAdsDialog = false
-                openDialogInAdminMode = false
                 onDismissBillingMessage()
             }
         )
