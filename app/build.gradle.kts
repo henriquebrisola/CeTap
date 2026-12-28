@@ -35,7 +35,7 @@ android {
         applicationId = "com.cetap.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -62,9 +62,6 @@ android {
             )
             isMinifyEnabled = true
             isShrinkResources = true
-            ndk {
-                debugSymbolLevel = "SYMBOL_TABLE"
-            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -80,6 +77,14 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    packaging {
+        jniLibs {
+            // androidx.graphics:graphics-path ships pre-stripped without debug symbols
+            // and is unused in ceTap (R8 removes all callers in release builds).
+            excludes += "**/libandroidx.graphics.path.so"
+        }
     }
 }
 
