@@ -41,6 +41,8 @@ fun RemoveAdsDialog(
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     val isBusy = billingState.isPurchasing || billingState.isRestoring
+    val displayPrice = billingState.formattedPrice ?: stringResource(R.string.remove_ads_default_price)
+    val descriptionText = stringResource(R.string.remove_ads_dialog_description, displayPrice)
     val buyButtonLabel = when {
         billingState.isLoadingProduct -> stringResource(R.string.billing_loading)
         billingState.formattedPrice != null -> stringResource(
@@ -65,7 +67,7 @@ fun RemoveAdsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = stringResource(R.string.remove_ads_dialog_description),
+                    text = descriptionText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = AppMutedText
                 )

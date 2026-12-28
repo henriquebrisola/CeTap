@@ -8,7 +8,7 @@ Aplicativo Android em **Kotlin + Jetpack Compose** para definir aleatoriamente q
 2. Cada dedo encostado na tela é exibido em tempo real com uma cor distinta e um halo pulsante.
 3. Assim que **2 ou mais dedos** estão encostados, uma contagem regressiva visual (2,5 segundos) é exibida ao redor de cada dedo. Se um novo dedo encostar ou sair antes do fim, a contagem reinicia automaticamente para ninguém ficar de fora.
 4. Ao final da contagem, o aplicativo escolhe **aleatoriamente** (usando `SecureRandom`) um dos dedos, destaca o vencedor com foco luminoso, selo **`1º`** e retorno tátil (vibração), atenuando os demais dedos.
-5. Depois que todos soltarem os dedos (ou ao tocar em **Nova rodada**), basta encostar novamente na tela para iniciar um novo sorteio.
+5. Depois que todos soltarem os dedos, basta encostar novamente na tela para iniciar um novo sorteio.
 
 ## Estrutura do projeto
 
@@ -63,5 +63,5 @@ gradle testDebugUnitTest
      admob.banner.id=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
      ```
      *(Se não estiverem definidos, o Gradle usa automaticamente os IDs de teste do Google como fallback.)*
-  2. No Google Play Console (**Monetizar → Produtos → Assinaturas**), crie uma assinatura com o ID **`remove_ads_monthly`** e um plano base com ID **`monthly`** cobrando **R$ 10,00 / mês**, e ative o plano.
+  2. No Google Play Console (**Monetizar → Produtos → Assinaturas**), crie uma assinatura com o ID **`remove_ads_monthly`** e um plano base com ID **`monthly`** cobrando **R$ 9,99 / mês**, e ative o plano.
   3. Para remover anúncios gratuitamente em contas de teste ou pessoais de forma oficial, utilize **Teste de licença** ou **Códigos promocionais** no próprio Google Play Console.

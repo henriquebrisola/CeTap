@@ -8,15 +8,15 @@
     <string name="winner_title">Primeiro jogador escolhido!</string>
     <string name="winner_subtitle_holding">Soltem os dedos para iniciar uma nova rodada</string>
     <string name="winner_subtitle_ready">Toquem na tela para sortear novamente</string>
-    <string name="action_new_round">Nova rodada</string>
     <string name="winner_badge">1º</string>
 
     <!-- Ads & monthly subscription -->
     <string name="remove_ads_chip">Remover anúncios</string>
     <string name="remove_ads_dialog_title">Remover anúncios</string>
-    <string name="remove_ads_dialog_description">Remova todos os anúncios do CeTap por R$ 10,00/mês. Renovação mensal automática — cancele quando quiser no Google Play.</string>
+    <string name="remove_ads_default_price" translatable="false">R$ 9,99</string>
+    <string name="remove_ads_dialog_description">Remova todos os anúncios do CeTap por %1$s/mês. Renovação mensal automática — cancele quando quiser no Google Play.</string>
     <string name="remove_ads_buy_with_price">Assinar • %1$s/mês</string>
-    <string name="remove_ads_buy_default">Assinar • R$ 10,00/mês</string>
+    <string name="remove_ads_buy_default">Assinar • R$ 9,99/mês</string>
     <string name="remove_ads_restore">Restaurar assinatura</string>
     <string name="remove_ads_close">Fechar</string>
     <string name="billing_loading">Carregando…</string>

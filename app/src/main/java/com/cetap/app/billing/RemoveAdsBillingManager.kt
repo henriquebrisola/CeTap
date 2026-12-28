@@ -100,7 +100,7 @@ internal object RemoveAdsEntitlementEvaluator {
 }
 
 /**
- * Manages the monthly "Remove Ads" Google Play subscription (R$ 10,00/month configured
+ * Manages the monthly "Remove Ads" Google Play subscription (R$ 9,99/month configured
  * in Play Console), automatic acknowledgment, and subscription restoration.
  */
 class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
@@ -414,7 +414,7 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
     companion object {
         /**
          * Subscription ID configured in Google Play Console under
-         * Monetize -> Products -> Subscriptions (R$ 10,00 / month).
+         * Monetize -> Products -> Subscriptions (R$ 9,99 / month).
          */
         const val REMOVE_ADS_SUBSCRIPTION_ID = "remove_ads_monthly"
 

@@ -1,6 +1,7 @@
 package com.cetap.app.ui
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -94,11 +95,14 @@ fun FingerPickerScreen(
     var cooldownReady by remember { mutableStateOf(false) }
     var showRemoveAdsDialog by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uriHandler = LocalUriHandler.current
     val textMeasurer = rememberTextMeasurer()
     val winnerBadgeText = stringResource(R.string.winner_badge)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val purchaseSuccessText = stringResource(R.string.billing_purchase_success)
+    val restoreSuccessText = stringResource(R.string.billing_restore_success)
 
     val winnerReveal = remember { Animatable(0f) }
 
@@ -158,6 +162,21 @@ fun FingerPickerScreen(
         }
     }
 
+    // Auto-close the Remove Ads dialog once the subscription becomes active,
+    // returning the user cleanly to the initial screen with confirmation feedback.
+    LaunchedEffect(billingState.adsRemoved, showRemoveAdsDialog) {
+        if (showRemoveAdsDialog && billingState.adsRemoved) {
+            val confirmationText = when (billingState.statusMessage) {
+                com.cetap.app.billing.BillingMessage.RESTORE_SUCCESS -> restoreSuccessText
+                else -> purchaseSuccessText
+            }
+            showRemoveAdsDialog = false
+            pickerState = engine.reset()
+            onDismissBillingMessage()
+            Toast.makeText(context, confirmationText, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val countdownProgress = pickerState.countdownProgress(nowMillis)
     val canTapToRestart = pickerState.phase == PickerPhase.SELECTED &&
         pickerState.allFingersLiftedAfterSelection &&
@@ -172,59 +191,62 @@ fun FingerPickerScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+        ) {
+        // Multi-touch visual canvas (pointerInput sits on Canvas so overlay buttons receive clicks cleanly)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
                 .pointerInput(engine) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Main)
-                        val eventTime = SystemClock.elapsedRealtime()
-                        nowMillis = eventTime
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Main)
+                            val eventTime = SystemClock.elapsedRealtime()
+                            nowMillis = eventTime
 
-                        for (change in event.changes) {
-                            val pointerId = change.id.value
-                            val point = TouchPoint(change.position.x, change.position.y)
+                            for (change in event.changes) {
+                                val pointerId = change.id.value
+                                val point = TouchPoint(change.position.x, change.position.y)
 
-                            when {
-                                change.pressed && !change.previousPressed -> {
-                                    if (!change.isConsumed) {
-                                        val beforeCount = pickerState.fingers.size
-                                        pickerState = engine.onFingerDown(
+                                when {
+                                    change.pressed && !change.previousPressed -> {
+                                        if (!change.isConsumed) {
+                                            val beforeCount = pickerState.fingers.size
+                                            pickerState = engine.onFingerDown(
+                                                state = pickerState,
+                                                pointerId = pointerId,
+                                                position = point,
+                                                nowMillis = eventTime
+                                            )
+                                            if (pickerState.fingers.size > beforeCount) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            change.consume()
+                                        }
+                                    }
+
+                                    change.pressed && change.previousPressed -> {
+                                        pickerState = engine.onFingerMove(
                                             state = pickerState,
                                             pointerId = pointerId,
-                                            position = point,
-                                            nowMillis = eventTime
+                                            position = point
                                         )
-                                        if (pickerState.fingers.size > beforeCount) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        }
                                         change.consume()
                                     }
-                                }
 
-                                change.pressed && change.previousPressed -> {
-                                    pickerState = engine.onFingerMove(
-                                        state = pickerState,
-                                        pointerId = pointerId,
-                                        position = point
-                                    )
-                                    change.consume()
-                                }
-
-                                !change.pressed && change.previousPressed -> {
-                                    pickerState = engine.onFingerUp(
-                                        state = pickerState,
-                                        pointerId = pointerId,
-                                        nowMillis = eventTime
-                                    )
-                                    change.consume()
+                                    !change.pressed && change.previousPressed -> {
+                                        pickerState = engine.onFingerUp(
+                                            state = pickerState,
+                                            pointerId = pointerId,
+                                            nowMillis = eventTime
+                                        )
+                                        change.consume()
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-    ) {
-        // Multi-touch visual canvas
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        ) {
             if (pickerState.phase == PickerPhase.IDLE) {
                 drawIdleBackdrop(idleOrbit)
             }
@@ -373,44 +395,6 @@ fun FingerPickerScreen(
                 state = pickerState,
                 canTapToRestart = canTapToRestart
             )
-        }
-
-        // Reset button when a winner is displayed
-        androidx.compose.animation.AnimatedVisibility(
-            visible = pickerState.phase == PickerPhase.SELECTED,
-            enter = fadeIn(tween(300)),
-            exit = fadeOut(tween(150)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .then(
-                    if (billingState.adsRemoved) {
-                        Modifier.navigationBarsPadding()
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(bottom = 28.dp)
-        ) {
-            val accentColor = pickerState.winner?.let { Color(it.colorHex) } ?: AppAccent
-            FilledTonalButton(
-                onClick = { pickerState = engine.reset() },
-                shape = RoundedCornerShape(999.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = AppSurface.copy(alpha = 0.92f),
-                    contentColor = AppOnBackground
-                ),
-                modifier = Modifier.border(
-                    width = 1.dp,
-                    color = accentColor.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(999.dp)
-                )
-            ) {
-                Text(
-                    text = stringResource(R.string.action_new_round),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-            }
         }
         }
 
