@@ -53,7 +53,7 @@ No Android Studio, clique com o botão direito em `FingerPickerEngineTest.kt` e 
 gradle testDebugUnitTest
 ```
 
-## Anúncios (AdMob) e Assinatura Mensal
+## Anúncios (AdMob), Assinatura Mensal e Acesso Vitalício
 
 - **Debug:** usa automaticamente os IDs oficiais de teste do Google AdMob em `app/build.gradle.kts`.
 - **Release (antes de publicar no Google Play):**
@@ -63,5 +63,6 @@ gradle testDebugUnitTest
      admob.banner.id=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
      ```
      *(Se não estiverem definidos, o Gradle usa automaticamente os IDs de teste do Google como fallback.)*
-  2. No Google Play Console (**Monetizar → Produtos → Assinaturas**), crie uma assinatura com o ID **`remove_ads_monthly`** e um plano base com ID **`monthly`** cobrando **R$ 9,99 / mês**, e ative o plano.
-  3. Para remover anúncios gratuitamente em contas de teste ou pessoais de forma oficial, utilize **Teste de licença** ou **Códigos promocionais** no próprio Google Play Console.
+  2. No Google Play Console (**Monetizar com o Google Play → Produtos → Assinaturas**), crie a assinatura com ID **`remove_ads_monthly`** e plano base **`monthly`** (**R$ 9,99 / mês**), e ative o plano.
+  3. No Google Play Console (**Monetizar com o Google Play → Produtos → Produtos únicos**), crie o produto único com ID **`remove_ads_lifetime`** (**R$ 100,00**, acesso vitalício), e ative o produto.
+  4. Para liberar remoção de anúncios vitalícia gratuitamente de forma 100% oficial, gere **Códigos promocionais** de uso único vinculados ao produto **`remove_ads_lifetime`** em **Monetizar com o Google Play → Códigos promocionais**.

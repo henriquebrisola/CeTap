@@ -18,6 +18,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+enum class RemoveAdsPlan {
+    MONTHLY,
+    LIFETIME
+}
 
 enum class BillingMessage {
     PURCHASE_SUCCESS,
@@ -31,20 +39,25 @@ enum class BillingMessage {
 
 data class BillingUiState(
     val hasActiveSubscription: Boolean = false,
-    val formattedPrice: String? = null,
+    val hasLifetimePurchase: Boolean = false,
+    val formattedMonthlyPrice: String? = null,
+    val formattedLifetimePrice: String? = null,
     val isLoadingProduct: Boolean = false,
-    val isPurchasing: Boolean = false,
+    val purchasingPlan: RemoveAdsPlan? = null,
     val isRestoring: Boolean = false,
     val isPendingPurchase: Boolean = false,
     val statusMessage: BillingMessage? = null
 ) {
+    val isPurchasing: Boolean
+        get() = purchasingPlan != null
+
     val adsRemoved: Boolean
-        get() = hasActiveSubscription
+        get() = hasActiveSubscription || hasLifetimePurchase
 }
 
 /**
- * Pure resolution result derived from Google Play subscription records for
- * [RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID].
+ * Pure resolution result derived from Google Play purchase records for
+ * monthly subscription and/or lifetime one-time purchase entitlements.
  */
 data class PurchaseEntitlementResult(
     val isPurchased: Boolean,
@@ -63,7 +76,7 @@ data class PurchaseSnapshot(
 internal object RemoveAdsEntitlementEvaluator {
     fun evaluate(
         purchases: List<Purchase>,
-        productId: String = RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID
+        productIds: Set<String> = RemoveAdsBillingManager.ENTITLEMENT_PRODUCT_IDS
     ): PurchaseEntitlementResult {
         val snapshots = purchases.map { purchase ->
             PurchaseSnapshot(
@@ -74,15 +87,15 @@ internal object RemoveAdsEntitlementEvaluator {
                 purchaseToken = purchase.purchaseToken
             )
         }
-        return evaluateSnapshots(snapshots, productId)
+        return evaluateSnapshots(snapshots, productIds)
     }
 
     fun evaluateSnapshots(
         snapshots: List<PurchaseSnapshot>,
-        productId: String = RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID
+        productIds: Set<String> = RemoveAdsBillingManager.ENTITLEMENT_PRODUCT_IDS
     ): PurchaseEntitlementResult {
         val matchingPurchases = snapshots.filter { snapshot ->
-            productId in snapshot.productIds
+            snapshot.productIds.any { it in productIds }
         }
 
         val purchased = matchingPurchases.filter { it.isPurchased }
@@ -100,8 +113,11 @@ internal object RemoveAdsEntitlementEvaluator {
 }
 
 /**
- * Manages the monthly "Remove Ads" Google Play subscription (R$ 9,99/month configured
- * in Play Console), automatic acknowledgment, and subscription restoration.
+ * Manages both "Remove Ads" Google Play offerings:
+ * - Monthly subscription (`remove_ads_monthly` / base plan `monthly`, R$ 9,99/month)
+ * - Lifetime one-time product (`remove_ads_lifetime`, R$ 100,00 — also supports lifetime promo codes)
+ *
+ * Handles automatic acknowledgment and purchase restoration for both product types.
  */
 class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
@@ -110,16 +126,23 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
     private val _uiState = MutableStateFlow(
         BillingUiState(
-            hasActiveSubscription = prefs.getBoolean(KEY_SUBSCRIPTION_ACTIVE, false)
+            hasActiveSubscription = prefs.getBoolean(KEY_SUBSCRIPTION_ACTIVE, false),
+            hasLifetimePurchase = prefs.getBoolean(KEY_LIFETIME_ACTIVE, false)
         )
     )
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
 
     @Volatile
-    private var cachedProductDetails: ProductDetails? = null
+    private var cachedSubProductDetails: ProductDetails? = null
 
     @Volatile
-    private var cachedOfferToken: String? = null
+    private var cachedSubOfferToken: String? = null
+
+    @Volatile
+    private var cachedLifetimeProductDetails: ProductDetails? = null
+
+    @Volatile
+    private var cachedLifetimeOfferToken: String? = null
 
     private val billingClient: BillingClient = BillingClient.newBuilder(appContext)
         .setListener(this)
@@ -134,8 +157,8 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
     fun start() {
         if (billingClient.isReady) {
-            queryProductDetails()
-            queryExistingSubscriptions(showRestoreFeedback = false)
+            queryAllProductDetails()
+            queryExistingPurchases(showRestoreFeedback = false)
             return
         }
 
@@ -144,8 +167,8 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
             object : BillingClientStateListener {
                 override fun onBillingSetupFinished(billingResult: BillingResult) {
                     if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        queryProductDetails()
-                        queryExistingSubscriptions(showRestoreFeedback = false)
+                        queryAllProductDetails()
+                        queryExistingPurchases(showRestoreFeedback = false)
                     } else {
                         _uiState.update {
                             it.copy(
@@ -172,7 +195,7 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
     fun refreshPurchases() {
         if (billingClient.isReady) {
-            queryExistingSubscriptions(showRestoreFeedback = false)
+            queryExistingPurchases(showRestoreFeedback = false)
         }
     }
 
@@ -188,13 +211,29 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
             }
             return
         }
-        queryExistingSubscriptions(showRestoreFeedback = true)
+        queryExistingPurchases(showRestoreFeedback = true)
     }
 
-    fun launchPurchaseFlow(activity: Activity) {
-        val productDetails = cachedProductDetails
-        val offerToken = cachedOfferToken
-        if (productDetails == null || offerToken.isNullOrEmpty()) {
+    fun launchPurchaseFlow(activity: Activity, plan: RemoveAdsPlan = RemoveAdsPlan.MONTHLY) {
+        val productDetails: ProductDetails?
+        val offerToken: String?
+        val requiresOfferToken: Boolean
+
+        when (plan) {
+            RemoveAdsPlan.MONTHLY -> {
+                productDetails = cachedSubProductDetails
+                offerToken = cachedSubOfferToken
+                requiresOfferToken = true
+            }
+
+            RemoveAdsPlan.LIFETIME -> {
+                productDetails = cachedLifetimeProductDetails
+                offerToken = cachedLifetimeOfferToken
+                requiresOfferToken = false
+            }
+        }
+
+        if (productDetails == null || (requiresOfferToken && offerToken.isNullOrEmpty())) {
             _uiState.update {
                 it.copy(
                     statusMessage = if (billingClient.isReady) {
@@ -205,28 +244,29 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
                 )
             }
             if (billingClient.isReady) {
-                queryProductDetails()
+                queryAllProductDetails()
             } else {
                 start()
             }
             return
         }
 
-        val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+        val productDetailsParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(productDetails)
-            .setOfferToken(offerToken)
-            .build()
+        if (!offerToken.isNullOrEmpty()) {
+            productDetailsParamsBuilder.setOfferToken(offerToken)
+        }
 
         val flowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(productDetailsParams))
+            .setProductDetailsParamsList(listOf(productDetailsParamsBuilder.build()))
             .build()
 
-        _uiState.update { it.copy(isPurchasing = true, statusMessage = null) }
+        _uiState.update { it.copy(purchasingPlan = plan, statusMessage = null) }
         val result = billingClient.launchBillingFlow(activity, flowParams)
         if (result.responseCode != BillingClient.BillingResponseCode.OK) {
             _uiState.update {
                 it.copy(
-                    isPurchasing = false,
+                    purchasingPlan = null,
                     statusMessage = mapErrorToMessage(result.responseCode)
                 )
             }
@@ -247,26 +287,40 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
     ) {
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
-                val evaluation = RemoveAdsEntitlementEvaluator.evaluate(purchases.orEmpty())
-                acknowledgeAll(evaluation.unacknowledgedTokens)
+                val purchaseList = purchases.orEmpty()
+                val subEval = RemoveAdsEntitlementEvaluator.evaluate(
+                    purchaseList,
+                    setOf(REMOVE_ADS_SUBSCRIPTION_ID)
+                )
+                val lifetimeEval = RemoveAdsEntitlementEvaluator.evaluate(
+                    purchaseList,
+                    setOf(REMOVE_ADS_LIFETIME_PRODUCT_ID)
+                )
+
+                acknowledgeAll(subEval.unacknowledgedTokens + lifetimeEval.unacknowledgedTokens)
+
+                val anyPurchased = subEval.isPurchased || lifetimeEval.isPurchased
+                val anyPending = (subEval.isPending || lifetimeEval.isPending) && !anyPurchased
 
                 when {
-                    evaluation.isPurchased -> {
-                        setSubscriptionActive(true)
+                    anyPurchased -> {
+                        if (subEval.isPurchased) setSubscriptionActive(true)
+                        if (lifetimeEval.isPurchased) setLifetimeActive(true)
                         _uiState.update {
                             it.copy(
-                                hasActiveSubscription = true,
-                                isPurchasing = false,
+                                hasActiveSubscription = it.hasActiveSubscription || subEval.isPurchased,
+                                hasLifetimePurchase = it.hasLifetimePurchase || lifetimeEval.isPurchased,
+                                purchasingPlan = null,
                                 isPendingPurchase = false,
                                 statusMessage = BillingMessage.PURCHASE_SUCCESS
                             )
                         }
                     }
 
-                    evaluation.isPending -> {
+                    anyPending -> {
                         _uiState.update {
                             it.copy(
-                                isPurchasing = false,
+                                purchasingPlan = null,
                                 isPendingPurchase = true,
                                 statusMessage = BillingMessage.PURCHASE_PENDING
                             )
@@ -274,24 +328,24 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
                     }
 
                     else -> {
-                        _uiState.update { it.copy(isPurchasing = false) }
+                        _uiState.update { it.copy(purchasingPlan = null) }
                     }
                 }
             }
 
             BillingClient.BillingResponseCode.USER_CANCELED -> {
-                _uiState.update { it.copy(isPurchasing = false) }
+                _uiState.update { it.copy(purchasingPlan = null) }
             }
 
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
-                _uiState.update { it.copy(isPurchasing = false) }
-                queryExistingSubscriptions(showRestoreFeedback = true)
+                _uiState.update { it.copy(purchasingPlan = null) }
+                queryExistingPurchases(showRestoreFeedback = true)
             }
 
             else -> {
                 _uiState.update {
                     it.copy(
-                        isPurchasing = false,
+                        purchasingPlan = null,
                         statusMessage = mapErrorToMessage(billingResult.responseCode)
                     )
                 }
@@ -299,18 +353,26 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
         }
     }
 
-    private fun queryProductDetails() {
-        val product = QueryProductDetailsParams.Product.newBuilder()
+    private fun queryAllProductDetails() {
+        val remaining = AtomicInteger(2)
+        _uiState.update { it.copy(isLoadingProduct = true) }
+
+        fun onOneQueryFinished() {
+            if (remaining.decrementAndGet() == 0) {
+                _uiState.update { it.copy(isLoadingProduct = false) }
+            }
+        }
+
+        // 1. Monthly subscription product details
+        val subProduct = QueryProductDetailsParams.Product.newBuilder()
             .setProductId(REMOVE_ADS_SUBSCRIPTION_ID)
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
-
-        val params = QueryProductDetailsParams.newBuilder()
-            .setProductList(listOf(product))
+        val subParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(listOf(subProduct))
             .build()
 
-        _uiState.update { it.copy(isLoadingProduct = true) }
-        billingClient.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
+        billingClient.queryProductDetailsAsync(subParams) { billingResult, queryProductDetailsResult ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 val details = queryProductDetailsResult.productDetailsList.firstOrNull {
                     it.productId == REMOVE_ADS_SUBSCRIPTION_ID
@@ -320,63 +382,143 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
                         ?: offers.firstOrNull()
                 }
 
-                cachedProductDetails = details
-                cachedOfferToken = selectedOffer?.offerToken
+                cachedSubProductDetails = details
+                cachedSubOfferToken = selectedOffer?.offerToken
 
                 val pricingPhases = selectedOffer?.pricingPhases?.pricingPhaseList.orEmpty()
                 val price = pricingPhases.lastOrNull { it.priceAmountMicros > 0L }?.formattedPrice
                     ?: pricingPhases.lastOrNull()?.formattedPrice
 
-                _uiState.update {
-                    it.copy(
-                        formattedPrice = price,
-                        isLoadingProduct = false
-                    )
-                }
-            } else {
-                _uiState.update { it.copy(isLoadingProduct = false) }
+                _uiState.update { it.copy(formattedMonthlyPrice = price) }
             }
+            onOneQueryFinished()
+        }
+
+        // 2. Lifetime one-time product details
+        val lifetimeProduct = QueryProductDetailsParams.Product.newBuilder()
+            .setProductId(REMOVE_ADS_LIFETIME_PRODUCT_ID)
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        val lifetimeParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(listOf(lifetimeProduct))
+            .build()
+
+        billingClient.queryProductDetailsAsync(lifetimeParams) { billingResult, queryProductDetailsResult ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                val details = queryProductDetailsResult.productDetailsList.firstOrNull {
+                    it.productId == REMOVE_ADS_LIFETIME_PRODUCT_ID
+                }
+                val offer = details?.oneTimePurchaseOfferDetailsList?.firstOrNull()
+                    ?: details?.oneTimePurchaseOfferDetails
+
+                cachedLifetimeProductDetails = details
+                cachedLifetimeOfferToken = offer?.offerToken
+
+                _uiState.update { it.copy(formattedLifetimePrice = offer?.formattedPrice) }
+            }
+            onOneQueryFinished()
         }
     }
 
-    private fun queryExistingSubscriptions(showRestoreFeedback: Boolean) {
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.SUBS)
-            .build()
+    private fun queryExistingPurchases(showRestoreFeedback: Boolean) {
+        val remaining = AtomicInteger(2)
+        val subResultRef = AtomicReference<PurchaseEntitlementResult?>(null)
+        val lifetimeResultRef = AtomicReference<PurchaseEntitlementResult?>(null)
+        val errorCodeRef = AtomicInteger(Int.MIN_VALUE)
+        val anyOk = AtomicBoolean(false)
 
-        billingClient.queryPurchasesAsync(params) { billingResult, purchases ->
-            if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+        fun finalizeIfReady() {
+            if (remaining.decrementAndGet() != 0) return
+
+            if (!anyOk.get()) {
+                val errorCode = errorCodeRef.get()
                 _uiState.update {
                     it.copy(
                         isRestoring = false,
-                        statusMessage = if (showRestoreFeedback) {
-                            mapErrorToMessage(billingResult.responseCode)
+                        statusMessage = if (showRestoreFeedback && errorCode != Int.MIN_VALUE) {
+                            mapErrorToMessage(errorCode)
                         } else {
                             it.statusMessage
                         }
                     )
                 }
-                return@queryPurchasesAsync
+                return
             }
 
-            val evaluation = RemoveAdsEntitlementEvaluator.evaluate(purchases)
-            acknowledgeAll(evaluation.unacknowledgedTokens)
-            setSubscriptionActive(evaluation.isPurchased)
+            val subEval = subResultRef.get()
+            val lifetimeEval = lifetimeResultRef.get()
+
+            val tokensToAck = buildList {
+                subEval?.let { addAll(it.unacknowledgedTokens) }
+                lifetimeEval?.let { addAll(it.unacknowledgedTokens) }
+            }
+            acknowledgeAll(tokensToAck)
+
+            if (subEval != null) {
+                setSubscriptionActive(subEval.isPurchased)
+            }
+            if (lifetimeEval != null) {
+                setLifetimeActive(lifetimeEval.isPurchased)
+            }
 
             _uiState.update { current ->
+                val activeSub = subEval?.isPurchased ?: current.hasActiveSubscription
+                val activeLifetime = lifetimeEval?.isPurchased ?: current.hasLifetimePurchase
+                val anyOwned = activeSub || activeLifetime
+                val anyPending = !anyOwned &&
+                    ((subEval?.isPending == true) || (lifetimeEval?.isPending == true))
+
                 val message = when {
-                    evaluation.isPurchased && showRestoreFeedback -> BillingMessage.RESTORE_SUCCESS
-                    evaluation.isPending && showRestoreFeedback -> BillingMessage.PURCHASE_PENDING
-                    !evaluation.isPurchased && showRestoreFeedback -> BillingMessage.RESTORE_NOT_FOUND
+                    anyOwned && showRestoreFeedback -> BillingMessage.RESTORE_SUCCESS
+                    anyPending && showRestoreFeedback -> BillingMessage.PURCHASE_PENDING
+                    !anyOwned && showRestoreFeedback -> BillingMessage.RESTORE_NOT_FOUND
                     else -> current.statusMessage
                 }
+
                 current.copy(
-                    hasActiveSubscription = evaluation.isPurchased,
-                    isPendingPurchase = evaluation.isPending,
+                    hasActiveSubscription = activeSub,
+                    hasLifetimePurchase = activeLifetime,
+                    isPendingPurchase = anyPending,
                     isRestoring = false,
                     statusMessage = message
                 )
             }
+        }
+
+        val subsParams = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        billingClient.queryPurchasesAsync(subsParams) { billingResult, purchases ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                anyOk.set(true)
+                subResultRef.set(
+                    RemoveAdsEntitlementEvaluator.evaluate(
+                        purchases,
+                        setOf(REMOVE_ADS_SUBSCRIPTION_ID)
+                    )
+                )
+            } else {
+                errorCodeRef.compareAndSet(Int.MIN_VALUE, billingResult.responseCode)
+            }
+            finalizeIfReady()
+        }
+
+        val inAppParams = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        billingClient.queryPurchasesAsync(inAppParams) { billingResult, purchases ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                anyOk.set(true)
+                lifetimeResultRef.set(
+                    RemoveAdsEntitlementEvaluator.evaluate(
+                        purchases,
+                        setOf(REMOVE_ADS_LIFETIME_PRODUCT_ID)
+                    )
+                )
+            } else {
+                errorCodeRef.compareAndSet(Int.MIN_VALUE, billingResult.responseCode)
+            }
+            finalizeIfReady()
         }
     }
 
@@ -393,6 +535,10 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
 
     private fun setSubscriptionActive(active: Boolean) {
         prefs.edit { putBoolean(KEY_SUBSCRIPTION_ACTIVE, active) }
+    }
+
+    private fun setLifetimeActive(active: Boolean) {
+        prefs.edit { putBoolean(KEY_LIFETIME_ACTIVE, active) }
     }
 
     private fun mapErrorToMessage(responseCode: Int): BillingMessage {
@@ -423,7 +569,19 @@ class RemoveAdsBillingManager(context: Context) : PurchasesUpdatedListener {
          */
         const val REMOVE_ADS_MONTHLY_BASE_PLAN_ID = "monthly"
 
+        /**
+         * One-time product ID configured in Google Play Console under
+         * Monetize -> Products -> One-time products (R$ 100,00 lifetime).
+         */
+        const val REMOVE_ADS_LIFETIME_PRODUCT_ID = "remove_ads_lifetime"
+
+        val ENTITLEMENT_PRODUCT_IDS: Set<String> = setOf(
+            REMOVE_ADS_SUBSCRIPTION_ID,
+            REMOVE_ADS_LIFETIME_PRODUCT_ID
+        )
+
         private const val PREFS_NAME = "cetap_billing_prefs"
         private const val KEY_SUBSCRIPTION_ACTIVE = "subscription_active"
+        private const val KEY_LIFETIME_ACTIVE = "lifetime_active"
     }
 }

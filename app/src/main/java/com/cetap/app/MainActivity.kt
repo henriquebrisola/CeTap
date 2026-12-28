@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.cetap.app.ads.AdsInitializer
 import com.cetap.app.billing.RemoveAdsBillingManager
+import com.cetap.app.billing.RemoveAdsPlan
 import com.cetap.app.ui.FingerPickerScreen
 import com.cetap.app.ui.theme.CeTapTheme
 
@@ -44,8 +45,8 @@ class MainActivity : ComponentActivity() {
             CeTapTheme {
                 FingerPickerScreen(
                     billingState = billingState,
-                    onPurchaseRemoveAds = {
-                        billingManager.launchPurchaseFlow(this@MainActivity)
+                    onPurchaseRemoveAds = { plan ->
+                        billingManager.launchPurchaseFlow(this@MainActivity, plan)
                     },
                     onRestorePurchases = {
                         billingManager.restorePurchases()

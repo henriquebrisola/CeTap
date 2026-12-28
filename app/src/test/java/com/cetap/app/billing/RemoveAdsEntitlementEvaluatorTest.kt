@@ -17,7 +17,7 @@ class RemoveAdsEntitlementEvaluatorTest {
     }
 
     @Test
-    fun purchasedUnacknowledgedRemoveAdsGrantsEntitlementAndQueuesAcknowledgment() {
+    fun purchasedUnacknowledgedSubscriptionGrantsEntitlementAndQueuesAcknowledgment() {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
@@ -25,14 +25,34 @@ class RemoveAdsEntitlementEvaluatorTest {
                     isPurchased = true,
                     isPending = false,
                     isAcknowledged = false,
-                    purchaseToken = "token-123"
+                    purchaseToken = "token-sub-123"
                 )
             )
         )
 
         assertTrue(result.isPurchased)
         assertFalse(result.isPending)
-        assertEquals(listOf("token-123"), result.unacknowledgedTokens)
+        assertEquals(listOf("token-sub-123"), result.unacknowledgedTokens)
+    }
+
+    @Test
+    fun purchasedUnacknowledgedLifetimeProductGrantsEntitlementAndQueuesAcknowledgment() {
+        val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
+            listOf(
+                PurchaseSnapshot(
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_LIFETIME_PRODUCT_ID),
+                    isPurchased = true,
+                    isPending = false,
+                    isAcknowledged = false,
+                    purchaseToken = "token-lifetime-456"
+                )
+            ),
+            productIds = setOf(RemoveAdsBillingManager.REMOVE_ADS_LIFETIME_PRODUCT_ID)
+        )
+
+        assertTrue(result.isPurchased)
+        assertFalse(result.isPending)
+        assertEquals(listOf("token-lifetime-456"), result.unacknowledgedTokens)
     }
 
     @Test
@@ -40,7 +60,7 @@ class RemoveAdsEntitlementEvaluatorTest {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
-                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID),
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_LIFETIME_PRODUCT_ID),
                     isPurchased = true,
                     isPending = false,
                     isAcknowledged = true,
@@ -59,7 +79,7 @@ class RemoveAdsEntitlementEvaluatorTest {
         val result = RemoveAdsEntitlementEvaluator.evaluateSnapshots(
             listOf(
                 PurchaseSnapshot(
-                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_SUBSCRIPTION_ID),
+                    productIds = listOf(RemoveAdsBillingManager.REMOVE_ADS_LIFETIME_PRODUCT_ID),
                     isPurchased = false,
                     isPending = true,
                     isAcknowledged = false,
@@ -90,5 +110,13 @@ class RemoveAdsEntitlementEvaluatorTest {
         assertFalse(result.isPurchased)
         assertFalse(result.isPending)
         assertTrue(result.unacknowledgedTokens.isEmpty())
+    }
+
+    @Test
+    fun billingUiStateRemovesAdsWhenEitherSubscriptionOrLifetimeIsOwned() {
+        assertFalse(BillingUiState(hasActiveSubscription = false, hasLifetimePurchase = false).adsRemoved)
+        assertTrue(BillingUiState(hasActiveSubscription = true, hasLifetimePurchase = false).adsRemoved)
+        assertTrue(BillingUiState(hasActiveSubscription = false, hasLifetimePurchase = true).adsRemoved)
+        assertTrue(BillingUiState(hasActiveSubscription = true, hasLifetimePurchase = true).adsRemoved)
     }
 }

@@ -1,5 +1,6 @@
 package com.cetap.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.cetap.app.R
 import com.cetap.app.billing.BillingMessage
 import com.cetap.app.billing.BillingUiState
+import com.cetap.app.billing.RemoveAdsPlan
 import com.cetap.app.ui.theme.AppAccent
 import com.cetap.app.ui.theme.AppBackground
 import com.cetap.app.ui.theme.AppMutedText
@@ -33,7 +36,8 @@ import com.cetap.app.ui.theme.AppSurface
 @Composable
 fun RemoveAdsDialog(
     billingState: BillingUiState,
-    onPurchaseClick: () -> Unit,
+    onPurchaseMonthlyClick: () -> Unit,
+    onPurchaseLifetimeClick: () -> Unit,
     onRestoreClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -41,15 +45,33 @@ fun RemoveAdsDialog(
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     val isBusy = billingState.isPurchasing || billingState.isRestoring
-    val displayPrice = billingState.formattedPrice ?: stringResource(R.string.remove_ads_default_price)
-    val descriptionText = stringResource(R.string.remove_ads_dialog_description, displayPrice)
-    val buyButtonLabel = when {
+    val displayMonthlyPrice = billingState.formattedMonthlyPrice
+        ?: stringResource(R.string.remove_ads_default_price)
+    val displayLifetimePrice = billingState.formattedLifetimePrice
+        ?: stringResource(R.string.remove_ads_lifetime_default_price)
+
+    val descriptionText = stringResource(
+        R.string.remove_ads_dialog_description,
+        displayMonthlyPrice,
+        displayLifetimePrice
+    )
+
+    val monthlyButtonLabel = when {
         billingState.isLoadingProduct -> stringResource(R.string.billing_loading)
-        billingState.formattedPrice != null -> stringResource(
+        billingState.formattedMonthlyPrice != null -> stringResource(
             R.string.remove_ads_buy_with_price,
-            billingState.formattedPrice
+            billingState.formattedMonthlyPrice
         )
         else -> stringResource(R.string.remove_ads_buy_default)
+    }
+
+    val lifetimeButtonLabel = when {
+        billingState.isLoadingProduct -> stringResource(R.string.billing_loading)
+        billingState.formattedLifetimePrice != null -> stringResource(
+            R.string.remove_ads_lifetime_buy_with_price,
+            billingState.formattedLifetimePrice
+        )
+        else -> stringResource(R.string.remove_ads_lifetime_buy_default)
     }
 
     AlertDialog(
@@ -65,7 +87,7 @@ fun RemoveAdsDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = descriptionText,
                     style = MaterialTheme.typography.bodyMedium,
@@ -109,10 +131,10 @@ fun RemoveAdsDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Button(
-                    onClick = onPurchaseClick,
+                    onClick = onPurchaseMonthlyClick,
                     enabled = !isBusy && !billingState.adsRemoved,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -121,7 +143,7 @@ fun RemoveAdsDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (billingState.isPurchasing) {
+                    if (billingState.purchasingPlan == RemoveAdsPlan.MONTHLY) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -129,19 +151,54 @@ fun RemoveAdsDialog(
                         )
                     } else {
                         Text(
-                            text = buyButtonLabel,
+                            text = monthlyButtonLabel,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.Bold
                             )
                         )
                     }
                 }
+
+                OutlinedButton(
+                    onClick = onPurchaseLifetimeClick,
+                    enabled = !isBusy && !billingState.adsRemoved,
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(
+                        width = 1.25.dp,
+                        color = AppAccent.copy(alpha = 0.75f)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = AppOnBackground
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (billingState.purchasingPlan == RemoveAdsPlan.LIFETIME) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = AppAccent
+                        )
+                    } else {
+                        Text(
+                            text = lifetimeButtonLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.remove_ads_plans_footnote),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppMutedText.copy(alpha = 0.85f)
+                )
             }
         },
         confirmButton = {
             TextButton(
                 onClick = onRestoreClick,
-                enabled = !isBusy && !billingState.hasActiveSubscription
+                enabled = !isBusy && !billingState.adsRemoved
             ) {
                 Text(
                     text = if (billingState.isRestoring) {

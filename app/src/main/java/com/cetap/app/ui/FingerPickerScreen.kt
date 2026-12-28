@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.cetap.app.R
 import com.cetap.app.ads.AdBanner
 import com.cetap.app.billing.BillingUiState
+import com.cetap.app.billing.RemoveAdsPlan
 import com.cetap.app.domain.FingerPickerEngine
 import com.cetap.app.model.FingerPickerState
 import com.cetap.app.model.FingerTouch
@@ -86,7 +87,7 @@ fun FingerPickerScreen(
     modifier: Modifier = Modifier,
     engine: FingerPickerEngine = remember { FingerPickerEngine() },
     billingState: BillingUiState = BillingUiState(),
-    onPurchaseRemoveAds: () -> Unit = {},
+    onPurchaseRemoveAds: (RemoveAdsPlan) -> Unit = {},
     onRestorePurchases: () -> Unit = {},
     onDismissBillingMessage: () -> Unit = {}
 ) {
@@ -406,7 +407,8 @@ fun FingerPickerScreen(
     if (showRemoveAdsDialog) {
         RemoveAdsDialog(
             billingState = billingState,
-            onPurchaseClick = onPurchaseRemoveAds,
+            onPurchaseMonthlyClick = { onPurchaseRemoveAds(RemoveAdsPlan.MONTHLY) },
+            onPurchaseLifetimeClick = { onPurchaseRemoveAds(RemoveAdsPlan.LIFETIME) },
             onRestoreClick = onRestorePurchases,
             onDismiss = {
                 showRemoveAdsDialog = false
