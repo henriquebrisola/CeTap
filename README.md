@@ -57,6 +57,11 @@ gradle testDebugUnitTest
 
 - **Debug:** usa automaticamente os IDs oficiais de teste do Google AdMob em `app/build.gradle.kts`.
 - **Release (antes de publicar no Google Play):**
-  1. Em `app/build.gradle.kts` (`buildTypes.release`), substitua `admobAppId` e `ADMOB_BANNER_AD_UNIT_ID` pelos IDs reais da sua conta AdMob.
+  1. No arquivo `local.properties` (ignorado pelo Git), adicione os IDs reais da sua conta AdMob:
+     ```properties
+     admob.app.id=ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+     admob.banner.id=ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
+     ```
+     *(Se não estiverem definidos, o Gradle usa automaticamente os IDs de teste do Google como fallback.)*
   2. No Google Play Console (**Monetizar → Produtos → Assinaturas**), crie uma assinatura com o ID **`remove_ads_monthly`** e um plano base com ID **`monthly`** cobrando **R$ 10,00 / mês**, e ative o plano.
   3. **Acesso Admin (liberação manual gratuita):** adicione `admin.unlock.code=<sua-senha-secreta>` no arquivo `local.properties` (ignorado pelo Git) antes de gerar o build de release. O Gradle incorpora apenas o hash SHA-256 com salt no APK (nunca o código em texto puro). No app, abra **Remover anúncios**, toque **5 vezes** no título **"Remover anúncios"** e insira o código para ativar/desativar o modo Admin. (Em builds `debug`, o código padrão de desenvolvimento é `cetap-admin-dev` caso `admin.unlock.code` não esteja definido.)

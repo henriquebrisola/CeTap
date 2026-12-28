@@ -20,6 +20,19 @@ fun sha256Hex(input: String): String {
     return digest.joinToString(separator = "") { byte -> "%02x".format(byte) }
 }
 
+val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
+val testAdmobBannerId = "ca-app-pub-3940256099942544/9214589741"
+
+val releaseAdmobAppId = (
+    localProps.getProperty("admob.app.id")
+        ?: System.getenv("ADMOB_APP_ID")
+    )?.trim()?.removeSurrounding("\"").orEmpty().ifEmpty { testAdmobAppId }
+
+val releaseAdmobBannerId = (
+    localProps.getProperty("admob.banner.id")
+        ?: System.getenv("ADMOB_BANNER_ID")
+    )?.trim()?.removeSurrounding("\"").orEmpty().ifEmpty { testAdmobBannerId }
+
 val adminUnlockSalt = localProps.getProperty("admin.unlock.salt")
     ?: "com.cetap.app:admin-unlock:v1"
 val configuredAdminCode = (
@@ -54,21 +67,22 @@ android {
     buildTypes {
         debug {
             // Official Google AdMob test IDs — never use live production IDs in debug builds.
-            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            manifestPlaceholders["admobAppId"] = testAdmobAppId
             buildConfigField(
                 "String",
                 "ADMOB_BANNER_AD_UNIT_ID",
-                "\"ca-app-pub-3940256099942544/9214589741\""
+                "\"$testAdmobBannerId\""
             )
             buildConfigField("String", "ADMIN_UNLOCK_HASH", "\"$debugAdminUnlockHash\"")
         }
         release {
-            // TODO: Replace with your real AdMob App ID and Banner Ad Unit ID before publishing.
-            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            // Configure admob.app.id and admob.banner.id in local.properties (gitignored)
+            // before building release; falls back to official test IDs if unset.
+            manifestPlaceholders["admobAppId"] = releaseAdmobAppId
             buildConfigField(
                 "String",
                 "ADMOB_BANNER_AD_UNIT_ID",
-                "\"ca-app-pub-3940256099942544/9214589741\""
+                "\"$releaseAdmobBannerId\""
             )
             // Set admin.unlock.code=<your-secret> in local.properties (gitignored) before building release.
             buildConfigField("String", "ADMIN_UNLOCK_HASH", "\"$releaseAdminUnlockHash\"")
