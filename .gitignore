@@ -27,3 +27,5 @@ app/release/
 *.log
 .DS_Store
 Thumbs.db
+
+/store-assets/
