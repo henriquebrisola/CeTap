@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -62,6 +63,8 @@ fun RemoveAdsDialog(
         mutableStateOf(startWithAdminPanelOpen || billingState.isAdminUnlocked)
     }
     var adminCode by remember { mutableStateOf("") }
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     val isBusy = billingState.isPurchasing || billingState.isRestoring
     val buyButtonLabel = when {
@@ -97,11 +100,22 @@ fun RemoveAdsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.remove_ads_dialog_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppMutedText
-                )
+                    Text(
+                        text = stringResource(R.string.remove_ads_dialog_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppMutedText
+                    )
+
+                    TextButton(
+                        onClick = { runCatching { uriHandler.openUri(privacyPolicyUrl) } },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_policy_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AppAccent
+                        )
+                    }
 
                 val messageText = billingState.statusMessage?.let { billingMessageText(it) }
                     ?: if (billingState.isPendingPurchase) {

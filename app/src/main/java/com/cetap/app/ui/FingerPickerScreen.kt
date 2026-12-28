@@ -31,6 +31,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -96,8 +98,10 @@ fun FingerPickerScreen(
     var openDialogInAdminMode by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
+    val uriHandler = LocalUriHandler.current
     val textMeasurer = rememberTextMeasurer()
     val winnerBadgeText = stringResource(R.string.winner_badge)
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     val winnerReveal = remember { Animatable(0f) }
 
@@ -338,6 +342,33 @@ fun FingerPickerScreen(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold
                     )
+                )
+            }
+        }
+
+        // Discreet Privacy Policy link at the bottom while idle (required by Google Play)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = pickerState.phase == PickerPhase.IDLE,
+            enter = fadeIn(tween(250)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .then(
+                    if (billingState.adsRemoved) {
+                        Modifier.navigationBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(bottom = 12.dp)
+        ) {
+            TextButton(
+                onClick = { runCatching { uriHandler.openUri(privacyPolicyUrl) } }
+            ) {
+                Text(
+                    text = stringResource(R.string.privacy_policy_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AppMutedText
                 )
             }
         }

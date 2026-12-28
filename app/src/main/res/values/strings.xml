@@ -37,4 +37,8 @@
     <string name="billing_admin_invalid_code">Código de administrador inválido.</string>
     <string name="billing_admin_not_configured">Código de administrador não configurado neste build.</string>
     <string name="billing_admin_revoked">Modo Admin desativado.</string>
+
+    <!-- Privacy Policy -->
+    <string name="privacy_policy_label">Política de privacidade</string>
+    <string name="privacy_policy_url" translatable="false">https://henriquebrisola.github.io/CeTap/</string>
 </resources>
