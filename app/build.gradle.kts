@@ -106,6 +106,12 @@ dependencies {
     implementation(libs.play.services.ads)
     implementation(libs.billing.ktx)
 
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Upgrade transitive androidx.fragment:fragment:1.1.0 from Play Services (Play Console outdated SDK warning)")
+        }
+    }
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
