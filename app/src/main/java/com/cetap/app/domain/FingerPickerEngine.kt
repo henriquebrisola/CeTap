@@ -4,24 +4,35 @@ import com.cetap.app.model.FingerPalette
 import com.cetap.app.model.FingerPickerState
 import com.cetap.app.model.FingerTouch
 import com.cetap.app.model.PickerPhase
-import com.cetap.app.model.SelectedWinner
+import com.cetap.app.model.RankedFinger
 import com.cetap.app.model.TouchPoint
 import java.security.SecureRandom
 
 /**
  * Pure state machine managing multi-touch finger tracking, countdown stability,
- * and fair random selection of the first player.
+ * and fair random selection of the first player or full player ordering.
  */
 class FingerPickerEngine(
     private val countdownDurationMillis: Long = FingerPickerState.DEFAULT_COUNTDOWN_DURATION_MS,
     private val postSelectionCooldownMillis: Long = FingerPickerState.DEFAULT_POST_SELECTION_COOLDOWN_MS,
+    private val rankRevealDelayMillis: Long = FingerPickerState.DEFAULT_RANK_REVEAL_DELAY_MS,
     private val palette: List<Long> = FingerPalette.colors,
     private val randomIndex: (Int) -> Int = { bound -> SecureRandom().nextInt(bound) }
 ) {
 
-    fun initialState(): FingerPickerState = FingerPickerState(
-        countdownDurationMillis = countdownDurationMillis
+    fun initialState(rankAllPlayers: Boolean = false): FingerPickerState = FingerPickerState(
+        rankAllPlayers = rankAllPlayers,
+        countdownDurationMillis = countdownDurationMillis,
+        rankRevealDelayMillis = rankRevealDelayMillis
     )
+
+    fun setRankAllPlayers(
+        state: FingerPickerState,
+        enabled: Boolean
+    ): FingerPickerState {
+        if (state.phase != PickerPhase.IDLE) return state
+        return state.copy(rankAllPlayers = enabled)
+    }
 
     fun onFingerDown(
         state: FingerPickerState,
@@ -30,11 +41,18 @@ class FingerPickerEngine(
         nowMillis: Long
     ): FingerPickerState {
         if (state.phase == PickerPhase.SELECTED) {
-            val winner = state.winner
-            val cooldownElapsed = winner == null ||
-                (nowMillis - winner.selectedAtMillis) >= postSelectionCooldownMillis
+            if (!state.isRevealComplete) {
+                return state
+            }
+            val lastRevealAt = state.lastRevealAtMillis
+            val cooldownElapsed = lastRevealAt == null ||
+                (nowMillis - lastRevealAt) >= postSelectionCooldownMillis
             return if (state.allFingersLiftedAfterSelection && cooldownElapsed) {
-                startFreshRoundWithFinger(pointerId, position)
+                startFreshRoundWithFinger(
+                    pointerId = pointerId,
+                    position = position,
+                    rankAllPlayers = state.rankAllPlayers
+                )
             } else {
                 state
             }
@@ -71,18 +89,24 @@ class FingerPickerEngine(
             state.fingers
         }
 
-        val updatedWinner = if (
+        val updatedRankings = if (
             state.phase == PickerPhase.SELECTED &&
-            state.winner?.fingerId == pointerId
+            state.rankings.any { it.fingerId == pointerId }
         ) {
-            state.winner.copy(position = position)
+            state.rankings.map { entry ->
+                if (entry.fingerId == pointerId) {
+                    entry.copy(position = position)
+                } else {
+                    entry
+                }
+            }
         } else {
-            state.winner
+            state.rankings
         }
 
         return state.copy(
             fingers = updatedFingers,
-            winner = updatedWinner
+            rankings = updatedRankings
         )
     }
 
@@ -119,6 +143,10 @@ class FingerPickerEngine(
         state: FingerPickerState,
         nowMillis: Long
     ): FingerPickerState {
+        if (state.phase == PickerPhase.SELECTED) {
+            return advanceRankReveal(state, nowMillis)
+        }
+
         if (state.phase != PickerPhase.COUNTDOWN) return state
         val startedAt = state.countdownStartedAtMillis ?: return state
         if (state.fingers.size < FingerPickerState.MIN_PLAYERS) {
@@ -130,27 +158,88 @@ class FingerPickerEngine(
         }
 
         val candidates = state.fingers.values.sortedBy { it.id }
-        val chosenIndex = randomIndex(candidates.size).coerceIn(0, candidates.lastIndex)
-        val chosenFinger = candidates[chosenIndex]
+        val rankings = if (state.rankAllPlayers) {
+            shuffleCandidates(candidates).mapIndexed { index, finger ->
+                RankedFinger(
+                    fingerId = finger.id,
+                    rank = index + 1,
+                    position = finger.position,
+                    colorHex = finger.colorHex,
+                    revealedAtMillis = if (index == 0) nowMillis else null
+                )
+            }
+        } else {
+            val chosenIndex = randomIndex(candidates.size).coerceIn(0, candidates.lastIndex)
+            val chosenFinger = candidates[chosenIndex]
+            listOf(
+                RankedFinger(
+                    fingerId = chosenFinger.id,
+                    rank = 1,
+                    position = chosenFinger.position,
+                    colorHex = chosenFinger.colorHex,
+                    revealedAtMillis = nowMillis
+                )
+            )
+        }
 
         return state.copy(
             phase = PickerPhase.SELECTED,
             countdownStartedAtMillis = null,
-            winner = SelectedWinner(
-                fingerId = chosenFinger.id,
-                position = chosenFinger.position,
-                colorHex = chosenFinger.colorHex,
-                selectedAtMillis = nowMillis
-            ),
+            rankings = rankings,
+            revealedCount = 1,
+            selectionStartedAtMillis = nowMillis,
+            lastRevealAtMillis = nowMillis,
             allFingersLiftedAfterSelection = false
         )
     }
 
-    fun reset(): FingerPickerState = initialState()
+    fun reset(rankAllPlayers: Boolean = false): FingerPickerState =
+        initialState(rankAllPlayers = rankAllPlayers)
+
+    private fun advanceRankReveal(
+        state: FingerPickerState,
+        nowMillis: Long
+    ): FingerPickerState {
+        if (!state.isRevealingRankings) return state
+        val startedAt = state.selectionStartedAtMillis ?: return state
+        val elapsed = (nowMillis - startedAt).coerceAtLeast(0L)
+        val steps = if (state.rankRevealDelayMillis <= 0L) {
+            state.rankings.size
+        } else {
+            (elapsed / state.rankRevealDelayMillis).toInt() + 1
+        }
+        val nextRevealedCount = steps.coerceIn(state.revealedCount, state.rankings.size)
+        if (nextRevealedCount <= state.revealedCount) return state
+
+        val updatedRankings = state.rankings.mapIndexed { index, entry ->
+            if (index in state.revealedCount until nextRevealedCount && entry.revealedAtMillis == null) {
+                entry.copy(revealedAtMillis = nowMillis)
+            } else {
+                entry
+            }
+        }
+
+        return state.copy(
+            rankings = updatedRankings,
+            revealedCount = nextRevealedCount,
+            lastRevealAtMillis = nowMillis
+        )
+    }
+
+    private fun shuffleCandidates(candidates: List<FingerTouch>): List<FingerTouch> {
+        val pool = candidates.toMutableList()
+        val ordered = ArrayList<FingerTouch>(pool.size)
+        while (pool.isNotEmpty()) {
+            val chosenIndex = randomIndex(pool.size).coerceIn(0, pool.lastIndex)
+            ordered.add(pool.removeAt(chosenIndex))
+        }
+        return ordered
+    }
 
     private fun startFreshRoundWithFinger(
         pointerId: Long,
-        position: TouchPoint
+        position: TouchPoint,
+        rankAllPlayers: Boolean
     ): FingerPickerState {
         val finger = FingerTouch(
             id = pointerId,
@@ -160,9 +249,14 @@ class FingerPickerEngine(
         return FingerPickerState(
             fingers = mapOf(pointerId to finger),
             phase = PickerPhase.WAITING_FOR_PLAYERS,
+            rankAllPlayers = rankAllPlayers,
             countdownStartedAtMillis = null,
             countdownDurationMillis = countdownDurationMillis,
-            winner = null,
+            rankings = emptyList(),
+            revealedCount = 0,
+            selectionStartedAtMillis = null,
+            lastRevealAtMillis = null,
+            rankRevealDelayMillis = rankRevealDelayMillis,
             allFingersLiftedAfterSelection = false
         )
     }
@@ -175,21 +269,30 @@ class FingerPickerEngine(
             state.fingers.isEmpty() -> state.copy(
                 phase = PickerPhase.IDLE,
                 countdownStartedAtMillis = null,
-                winner = null,
+                rankings = emptyList(),
+                revealedCount = 0,
+                selectionStartedAtMillis = null,
+                lastRevealAtMillis = null,
                 allFingersLiftedAfterSelection = false
             )
 
             state.fingers.size < FingerPickerState.MIN_PLAYERS -> state.copy(
                 phase = PickerPhase.WAITING_FOR_PLAYERS,
                 countdownStartedAtMillis = null,
-                winner = null,
+                rankings = emptyList(),
+                revealedCount = 0,
+                selectionStartedAtMillis = null,
+                lastRevealAtMillis = null,
                 allFingersLiftedAfterSelection = false
             )
 
             else -> state.copy(
                 phase = PickerPhase.COUNTDOWN,
                 countdownStartedAtMillis = nowMillis,
-                winner = null,
+                rankings = emptyList(),
+                revealedCount = 0,
+                selectionStartedAtMillis = null,
+                lastRevealAtMillis = null,
                 allFingersLiftedAfterSelection = false
             )
         }

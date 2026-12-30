@@ -2,10 +2,11 @@ package com.cetap.app.ui
 
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -19,13 +20,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +66,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -69,11 +81,12 @@ import com.cetap.app.R
 import com.cetap.app.ads.AdBanner
 import com.cetap.app.billing.BillingUiState
 import com.cetap.app.billing.RemoveAdsPlan
+import com.cetap.app.data.PickerPreferences
 import com.cetap.app.domain.FingerPickerEngine
 import com.cetap.app.model.FingerPickerState
 import com.cetap.app.model.FingerTouch
 import com.cetap.app.model.PickerPhase
-import com.cetap.app.model.SelectedWinner
+import com.cetap.app.model.RankedFinger
 import com.cetap.app.model.TouchPoint
 import com.cetap.app.ui.theme.AppAccent
 import com.cetap.app.ui.theme.AppBackground
@@ -81,6 +94,9 @@ import com.cetap.app.ui.theme.AppMutedText
 import com.cetap.app.ui.theme.AppOnBackground
 import com.cetap.app.ui.theme.AppSurface
 import kotlinx.coroutines.delay
+
+private const val WINNER_REVEAL_ANIMATION_MS = 650L
+private const val RUNNER_UP_REVEAL_ANIMATION_MS = 420L
 
 @Composable
 fun FingerPickerScreen(
@@ -91,21 +107,28 @@ fun FingerPickerScreen(
     onRestorePurchases: () -> Unit = {},
     onDismissBillingMessage: () -> Unit = {}
 ) {
-    var pickerState by remember { mutableStateOf(engine.initialState()) }
+    val context = LocalContext.current
+    val pickerPreferences = remember(context) { PickerPreferences(context) }
+
+    var pickerState by remember {
+        mutableStateOf(
+            engine.initialState(
+                rankAllPlayers = pickerPreferences.isRankAllPlayersEnabled()
+            )
+        )
+    }
     var nowMillis by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var cooldownReady by remember { mutableStateOf(false) }
     var showRemoveAdsDialog by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val uriHandler = LocalUriHandler.current
     val textMeasurer = rememberTextMeasurer()
     val winnerBadgeText = stringResource(R.string.winner_badge)
+    val rankBadgeFormat = stringResource(R.string.rank_badge)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val purchaseSuccessText = stringResource(R.string.billing_purchase_success)
     val restoreSuccessText = stringResource(R.string.billing_restore_success)
-
-    val winnerReveal = remember { Animatable(0f) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "fingerPulse")
     val pulse by infiniteTransition.animateFloat(
@@ -127,39 +150,69 @@ fun FingerPickerScreen(
         label = "idleOrbit"
     )
 
-    // Frame-accurate countdown loop while waiting to pick a winner.
-    LaunchedEffect(pickerState.phase, pickerState.countdownStartedAtMillis) {
-        if (pickerState.phase == PickerPhase.COUNTDOWN) {
-            while (pickerState.phase == PickerPhase.COUNTDOWN) {
-                withFrameMillis {
-                    val current = SystemClock.elapsedRealtime()
-                    nowMillis = current
-                    pickerState = engine.onTick(pickerState, current)
+    // Frame-accurate loop during countdown, staggered ranking reveals, and reveal animations.
+    LaunchedEffect(
+        pickerState.phase,
+        pickerState.countdownStartedAtMillis,
+        pickerState.selectionStartedAtMillis
+    ) {
+        when (pickerState.phase) {
+            PickerPhase.COUNTDOWN -> {
+                while (pickerState.phase == PickerPhase.COUNTDOWN) {
+                    withFrameMillis {
+                        val current = SystemClock.elapsedRealtime()
+                        nowMillis = current
+                        pickerState = engine.onTick(pickerState, current)
+                    }
                 }
             }
+
+            PickerPhase.SELECTED -> {
+                while (pickerState.phase == PickerPhase.SELECTED) {
+                    val currentCheck = SystemClock.elapsedRealtime()
+                    val lastRevealAt = pickerState.lastRevealAtMillis ?: 0L
+                    val animationActive = (currentCheck - lastRevealAt) < WINNER_REVEAL_ANIMATION_MS
+                    if (!pickerState.isRevealingRankings && !animationActive) {
+                        nowMillis = currentCheck
+                        break
+                    }
+                    withFrameMillis {
+                        val current = SystemClock.elapsedRealtime()
+                        nowMillis = current
+                        pickerState = engine.onTick(pickerState, current)
+                    }
+                }
+            }
+
+            else -> Unit
         }
     }
 
-    // Celebrate when a winner is selected and track cooldown for starting a new round.
-    LaunchedEffect(pickerState.winner?.selectedAtMillis) {
-        val winner = pickerState.winner
-        if (pickerState.phase == PickerPhase.SELECTED && winner != null) {
+    // Haptic feedback: strong vibration for 1st place, lighter tactile tick for 2nd, 3rd, 4th…
+    LaunchedEffect(pickerState.selectionStartedAtMillis, pickerState.revealedCount) {
+        if (pickerState.phase == PickerPhase.SELECTED && pickerState.revealedCount > 0) {
+            val feedbackType = if (pickerState.revealedCount == 1) {
+                HapticFeedbackType.LongPress
+            } else {
+                HapticFeedbackType.TextHandleMove
+            }
+            haptic.performHapticFeedback(feedbackType)
+        }
+    }
+
+    // Track cooldown only after the full ranking reveal has finished.
+    LaunchedEffect(pickerState.isRevealComplete, pickerState.lastRevealAtMillis) {
+        val lastRevealAt = pickerState.lastRevealAtMillis
+        if (pickerState.isRevealComplete && lastRevealAt != null) {
             cooldownReady = false
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            winnerReveal.snapTo(0f)
-            winnerReveal.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing)
-            )
             val remaining = FingerPickerState.DEFAULT_POST_SELECTION_COOLDOWN_MS -
-                (SystemClock.elapsedRealtime() - winner.selectedAtMillis)
+                (SystemClock.elapsedRealtime() - lastRevealAt)
             if (remaining > 0L) {
                 delay(remaining)
             }
             cooldownReady = true
         } else {
             cooldownReady = false
-            winnerReveal.snapTo(0f)
         }
     }
 
@@ -172,14 +225,14 @@ fun FingerPickerScreen(
                 else -> purchaseSuccessText
             }
             showRemoveAdsDialog = false
-            pickerState = engine.reset()
+            pickerState = engine.reset(rankAllPlayers = pickerState.rankAllPlayers)
             onDismissBillingMessage()
             Toast.makeText(context, confirmationText, Toast.LENGTH_SHORT).show()
         }
     }
 
     val countdownProgress = pickerState.countdownProgress(nowMillis)
-    val canTapToRestart = pickerState.phase == PickerPhase.SELECTED &&
+    val canTapToRestart = pickerState.isRevealComplete &&
         pickerState.allFingersLiftedAfterSelection &&
         cooldownReady
 
@@ -253,38 +306,81 @@ fun FingerPickerScreen(
             }
 
             val winner = pickerState.winner
+            val winnerRevealProgress = if (pickerState.phase == PickerPhase.SELECTED && winner != null) {
+                revealProgress(
+                    revealedAtMillis = winner.revealedAtMillis,
+                    nowMillis = nowMillis,
+                    durationMillis = WINNER_REVEAL_ANIMATION_MS
+                )
+            } else {
+                0f
+            }
+
             if (pickerState.phase == PickerPhase.SELECTED && winner != null) {
                 drawWinnerSpotlight(
                     winner = winner,
-                    reveal = winnerReveal.value
+                    reveal = winnerRevealProgress
                 )
             }
 
-            // Draw all fingers currently touching the screen
-            pickerState.fingers.values.forEach { finger ->
-                val isWinner = pickerState.phase == PickerPhase.SELECTED &&
-                    winner?.fingerId == finger.id
-
-                if (!isWinner) {
-                    val isDimmed = pickerState.phase == PickerPhase.SELECTED
+            if (pickerState.phase == PickerPhase.SELECTED && pickerState.rankAllPlayers) {
+                // Draw waiting (not yet revealed) fingers dimmed at their last known positions
+                pickerState.unrevealedRankings.forEach { waiting ->
                     drawFingerTouch(
-                        finger = finger,
+                        finger = FingerTouch(
+                            id = waiting.fingerId,
+                            position = waiting.position,
+                            colorHex = waiting.colorHex
+                        ),
                         pulse = pulse,
-                        countdownProgress = if (pickerState.phase == PickerPhase.COUNTDOWN) {
-                            countdownProgress
-                        } else {
-                            0f
-                        },
-                        isDimmed = isDimmed
+                        countdownProgress = 0f,
+                        isDimmed = true
                     )
+                }
+
+                // Draw revealed 2nd, 3rd, 4th… places beneath 1st place
+                pickerState.revealedRankings.forEach { ranked ->
+                    if (ranked.rank > 1) {
+                        val itemReveal = revealProgress(
+                            revealedAtMillis = ranked.revealedAtMillis,
+                            nowMillis = nowMillis,
+                            durationMillis = RUNNER_UP_REVEAL_ANIMATION_MS
+                        )
+                        drawRankedRunnerUp(
+                            ranked = ranked,
+                            reveal = itemReveal,
+                            textMeasurer = textMeasurer,
+                            badgeText = String.format(rankBadgeFormat, ranked.rank)
+                        )
+                    }
+                }
+            } else {
+                // Draw all fingers currently touching the screen (or non-winner dimmed in 1st-only mode)
+                pickerState.fingers.values.forEach { finger ->
+                    val isWinner = pickerState.phase == PickerPhase.SELECTED &&
+                        winner?.fingerId == finger.id
+
+                    if (!isWinner) {
+                        val isDimmed = pickerState.phase == PickerPhase.SELECTED
+                        drawFingerTouch(
+                            finger = finger,
+                            pulse = pulse,
+                            countdownProgress = if (pickerState.phase == PickerPhase.COUNTDOWN) {
+                                countdownProgress
+                            } else {
+                                0f
+                            },
+                            isDimmed = isDimmed
+                        )
+                    }
                 }
             }
 
-            // Draw the selected winner on top so it always stands out unmistakably
+            // Draw the selected 1st place winner on top so it always stands out unmistakably
             if (pickerState.phase == PickerPhase.SELECTED && winner != null) {
                 drawSelectedWinner(
                     winner = winner,
-                    reveal = winnerReveal.value,
+                    reveal = winnerRevealProgress,
                     pulse = pulse,
                     textMeasurer = textMeasurer,
                     badgeText = winnerBadgeText
@@ -322,6 +418,26 @@ fun FingerPickerScreen(
                     lineHeight = 24.sp
                 )
             }
+        }
+
+        // Subtle "Full Order" on/off pill in the top-left while idle
+        androidx.compose.animation.AnimatedVisibility(
+            visible = pickerState.phase == PickerPhase.IDLE,
+            enter = fadeIn(tween(250)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(top = 14.dp, start = 16.dp)
+        ) {
+            FullOrderTogglePill(
+                checked = pickerState.rankAllPlayers,
+                onCheckedChange = { enabled ->
+                    pickerPreferences.setRankAllPlayersEnabled(enabled)
+                    pickerState = engine.setRankAllPlayers(pickerState, enabled)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            )
         }
 
         // Subtle "Remove Ads" chip in the top-right while idle
@@ -419,11 +535,91 @@ fun FingerPickerScreen(
 }
 
 @Composable
+private fun FullOrderTogglePill(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val contentDesc = stringResource(R.string.mode_full_order_cd)
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) AppAccent.copy(alpha = 0.70f) else AppMutedText.copy(alpha = 0.35f),
+        animationSpec = tween(durationMillis = 180),
+        label = "orderToggleBorder"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (checked) AppOnBackground else AppMutedText,
+        animationSpec = tween(durationMillis = 180),
+        label = "orderToggleLabel"
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) AppAccent else AppMutedText.copy(alpha = 0.35f),
+        animationSpec = tween(durationMillis = 180),
+        label = "orderToggleTrack"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) AppBackground else AppOnBackground.copy(alpha = 0.85f),
+        animationSpec = tween(durationMillis = 180),
+        label = "orderToggleThumb"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 17.dp else 3.dp,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "orderToggleThumbOffset"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(AppSurface.copy(alpha = 0.85f))
+            .border(
+                width = 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(999.dp)
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = contentDesc
+            }
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.mode_full_order_label),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = labelColor
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(width = 34.dp, height = 20.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(trackColor),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+            )
+        }
+    }
+}
+
+@Composable
 private fun StatusBanner(
     state: FingerPickerState,
     canTapToRestart: Boolean
 ) {
     val winnerColor = state.winner?.let { Color(it.colorHex) } ?: AppAccent
+    val latestRevealedColor = state.revealedRankings.lastOrNull()?.let { Color(it.colorHex) } ?: winnerColor
 
     val (title, subtitle, borderColor) = when (state.phase) {
         PickerPhase.WAITING_FOR_PLAYERS -> Triple(
@@ -438,15 +634,37 @@ private fun StatusBanner(
             AppAccent.copy(alpha = 0.6f)
         )
 
-        PickerPhase.SELECTED -> Triple(
-            stringResource(R.string.winner_title),
-            if (canTapToRestart) {
-                stringResource(R.string.winner_subtitle_ready)
-            } else {
-                stringResource(R.string.winner_subtitle_holding)
-            },
-            winnerColor.copy(alpha = 0.85f)
-        )
+        PickerPhase.SELECTED -> when {
+            state.rankAllPlayers && state.isRevealingRankings -> Triple(
+                stringResource(
+                    R.string.ranking_revealing_title,
+                    state.revealedCount.coerceAtLeast(1),
+                    state.rankings.size
+                ),
+                stringResource(R.string.ranking_revealing_subtitle),
+                latestRevealedColor.copy(alpha = 0.85f)
+            )
+
+            state.rankAllPlayers -> Triple(
+                stringResource(R.string.ranking_complete_title),
+                if (canTapToRestart) {
+                    stringResource(R.string.winner_subtitle_ready)
+                } else {
+                    stringResource(R.string.winner_subtitle_holding)
+                },
+                winnerColor.copy(alpha = 0.85f)
+            )
+
+            else -> Triple(
+                stringResource(R.string.winner_title),
+                if (canTapToRestart) {
+                    stringResource(R.string.winner_subtitle_ready)
+                } else {
+                    stringResource(R.string.winner_subtitle_holding)
+                },
+                winnerColor.copy(alpha = 0.85f)
+            )
+        }
 
         PickerPhase.IDLE -> Triple("", null, Color.Transparent)
     }
@@ -481,6 +699,18 @@ private fun StatusBanner(
             )
         }
     }
+}
+
+private fun revealProgress(
+    revealedAtMillis: Long?,
+    nowMillis: Long,
+    durationMillis: Long
+): Float {
+    if (revealedAtMillis == null) return 0f
+    if (durationMillis <= 0L) return 1f
+    val fraction = ((nowMillis - revealedAtMillis).coerceAtLeast(0L).toFloat() /
+        durationMillis.toFloat()).coerceIn(0f, 1f)
+    return FastOutSlowInEasing.transform(fraction)
 }
 
 private fun DrawScope.drawIdleBackdrop(orbit: Float) {
@@ -594,7 +824,7 @@ private fun DrawScope.drawFingerTouch(
 }
 
 private fun DrawScope.drawWinnerSpotlight(
-    winner: SelectedWinner,
+    winner: RankedFinger,
     reveal: Float
 ) {
     val center = Offset(winner.position.x, winner.position.y)
@@ -616,8 +846,73 @@ private fun DrawScope.drawWinnerSpotlight(
     )
 }
 
+private fun DrawScope.drawRankedRunnerUp(
+    ranked: RankedFinger,
+    reveal: Float,
+    textMeasurer: TextMeasurer,
+    badgeText: String
+) {
+    val center = Offset(ranked.position.x, ranked.position.y)
+    val rankColor = Color(ranked.colorHex)
+
+    // Mini expanding shockwave ring when this rank is revealed
+    if (reveal < 1f) {
+        val shockwaveRadius = 42.dp.toPx() + reveal * 95.dp.toPx()
+        drawCircle(
+            color = Color.White.copy(alpha = (1f - reveal) * 0.55f),
+            radius = shockwaveRadius,
+            center = center,
+            style = Stroke(width = 3.5.dp.toPx() * (1f - reveal * 0.5f))
+        )
+    }
+
+    val coreRadius = 36.dp.toPx() + reveal * 8.dp.toPx()
+    val outerHaloRadius = coreRadius + 9.dp.toPx()
+
+    // Subtle colored halo
+    drawCircle(
+        color = rankColor.copy(alpha = 0.32f * reveal),
+        radius = outerHaloRadius,
+        center = center,
+        style = Stroke(width = 2.5.dp.toPx())
+    )
+
+    // Main disc in the player's own color
+    drawCircle(
+        color = rankColor.copy(alpha = 0.88f),
+        radius = coreRadius,
+        center = center
+    )
+
+    // Crisp subtle white border
+    drawCircle(
+        color = Color.White.copy(alpha = 0.80f),
+        radius = coreRadius + 2.5.dp.toPx(),
+        center = center,
+        style = Stroke(width = 2.5.dp.toPx())
+    )
+
+    // Centered rank badge ("2º", "3º", "4º"…) with luminance-aware contrast
+    val badgeColor = if (rankColor.luminance() > 0.55f) AppBackground else Color.White
+    val textLayout = textMeasurer.measure(
+        text = badgeText,
+        style = TextStyle(
+            color = badgeColor.copy(alpha = reveal.coerceIn(0.2f, 1f)),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+    )
+    drawText(
+        textLayoutResult = textLayout,
+        topLeft = Offset(
+            x = center.x - textLayout.size.width / 2f,
+            y = center.y - textLayout.size.height / 2f
+        )
+    )
+}
+
 private fun DrawScope.drawSelectedWinner(
-    winner: SelectedWinner,
+    winner: RankedFinger,
     reveal: Float,
     pulse: Float,
     textMeasurer: TextMeasurer,

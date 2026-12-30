@@ -11,11 +11,12 @@ data class FingerTouch(
     val colorHex: Long
 )
 
-data class SelectedWinner(
+data class RankedFinger(
     val fingerId: Long,
+    val rank: Int,
     val position: TouchPoint,
     val colorHex: Long,
-    val selectedAtMillis: Long
+    val revealedAtMillis: Long? = null
 )
 
 enum class PickerPhase {
@@ -28,11 +29,34 @@ enum class PickerPhase {
 data class FingerPickerState(
     val fingers: Map<Long, FingerTouch> = emptyMap(),
     val phase: PickerPhase = PickerPhase.IDLE,
+    val rankAllPlayers: Boolean = false,
     val countdownStartedAtMillis: Long? = null,
     val countdownDurationMillis: Long = DEFAULT_COUNTDOWN_DURATION_MS,
-    val winner: SelectedWinner? = null,
+    val rankings: List<RankedFinger> = emptyList(),
+    val revealedCount: Int = 0,
+    val selectionStartedAtMillis: Long? = null,
+    val lastRevealAtMillis: Long? = null,
+    val rankRevealDelayMillis: Long = DEFAULT_RANK_REVEAL_DELAY_MS,
     val allFingersLiftedAfterSelection: Boolean = false
 ) {
+    val winner: RankedFinger?
+        get() = rankings.firstOrNull()
+
+    val revealedRankings: List<RankedFinger>
+        get() = rankings.take(revealedCount)
+
+    val unrevealedRankings: List<RankedFinger>
+        get() = rankings.drop(revealedCount)
+
+    val isRevealComplete: Boolean
+        get() = phase == PickerPhase.SELECTED &&
+            rankings.isNotEmpty() &&
+            revealedCount >= rankings.size
+
+    val isRevealingRankings: Boolean
+        get() = phase == PickerPhase.SELECTED &&
+            revealedCount < rankings.size
+
     fun countdownProgress(nowMillis: Long): Float {
         if (phase != PickerPhase.COUNTDOWN) return 0f
         val startedAt = countdownStartedAtMillis ?: return 0f
@@ -45,5 +69,6 @@ data class FingerPickerState(
         const val MIN_PLAYERS = 2
         const val DEFAULT_COUNTDOWN_DURATION_MS = 2_500L
         const val DEFAULT_POST_SELECTION_COOLDOWN_MS = 900L
+        const val DEFAULT_RANK_REVEAL_DELAY_MS = 750L
     }
 }

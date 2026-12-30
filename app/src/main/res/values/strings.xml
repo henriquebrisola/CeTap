@@ -9,6 +9,12 @@
     <string name="winner_subtitle_holding">Soltem os dedos para iniciar uma nova rodada</string>
     <string name="winner_subtitle_ready">Toquem na tela para sortear novamente</string>
     <string name="winner_badge">1º</string>
+    <string name="rank_badge">%1$dº</string>
+    <string name="mode_full_order_label">Ordem</string>
+    <string name="mode_full_order_cd">Sortear ordem completa</string>
+    <string name="ranking_revealing_title">Sorteando ordem… (%1$dº de %2$d)</string>
+    <string name="ranking_revealing_subtitle">Aguarde a revelação completa</string>
+    <string name="ranking_complete_title">Ordem definida!</string>
 
     <!-- Ads, monthly subscription & lifetime one-time purchase -->
     <string name="remove_ads_chip">Remover anúncios</string>
