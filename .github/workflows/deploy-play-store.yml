@@ -21,6 +21,11 @@ on:
         options:
           - draft
           - completed
+      version_code:
+        description: "Optional versionCode override (leave empty to use app/build.gradle.kts)"
+        required: false
+        default: ""
+        type: string
   push:
     tags:
       - "v*.*.*"
@@ -132,7 +137,18 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
-        run: ./gradlew testReleaseUnitTest bundleRelease -PstrictReleaseCheck=true --stacktrace
+          OVERRIDE_VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ -n "$OVERRIDE_VERSION_CODE" ]; then
+            if ! [[ "$OVERRIDE_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+              echo "::error::version_code override must be a positive integer, got '$OVERRIDE_VERSION_CODE'"
+              exit 1
+            fi
+            EXTRA_ARGS+=("-PappVersionCode=$OVERRIDE_VERSION_CODE")
+          fi
+          ./gradlew testReleaseUnitTest bundleRelease -PstrictReleaseCheck=true "${EXTRA_ARGS[@]}" --stacktrace
 
       - name: Audit signed AAB (SO_COUNT=0, proguard.map, signature)
         run: |
@@ -162,7 +178,7 @@ jobs:
           packageName: com.cetap.app
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           mappingFile: app/build/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.track || 'alpha' }}
+          tracks: ${{ inputs.track || 'alpha' }}
           status: ${{ inputs.release_status || 'draft' }}
           whatsNewDirectory: distribution/whatsnew
           changesNotSentForReview: false

@@ -65,7 +65,7 @@ if (strictReleaseCheck) {
     }
 }
 
-val appVersionCode = (findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 6
+val appVersionCode = (findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 7
 val appVersionName = (findProperty("appVersionName") as? String)?.trim()?.ifEmpty { null } ?: "1.2.0"
 
 android {
