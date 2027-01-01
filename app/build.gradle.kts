@@ -65,6 +65,7 @@ if (strictReleaseCheck) {
     }
 }
 
+// Local fallback versionCode; CI deploy automatically passes -PappVersionCode=$((6 + github.run_number)).
 val appVersionCode = (findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 7
 val appVersionName = (findProperty("appVersionName") as? String)?.trim()?.ifEmpty { null } ?: "1.2.0"
 
