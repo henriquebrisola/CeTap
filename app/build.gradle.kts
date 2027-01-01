@@ -18,14 +18,55 @@ val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testAdmobBannerId = "ca-app-pub-3940256099942544/9214589741"
 
 val releaseAdmobAppId = (
-    localProps.getProperty("admob.app.id")
-        ?: System.getenv("ADMOB_APP_ID")
+    System.getenv("ADMOB_APP_ID")
+        ?: localProps.getProperty("admob.app.id")
     )?.trim()?.removeSurrounding("\"").orEmpty().ifEmpty { testAdmobAppId }
 
 val releaseAdmobBannerId = (
-    localProps.getProperty("admob.banner.id")
-        ?: System.getenv("ADMOB_BANNER_ID")
+    System.getenv("ADMOB_BANNER_ID")
+        ?: localProps.getProperty("admob.banner.id")
     )?.trim()?.removeSurrounding("\"").orEmpty().ifEmpty { testAdmobBannerId }
+
+val releaseKeystorePath = (
+    System.getenv("ANDROID_KEYSTORE_PATH")
+        ?: localProps.getProperty("signing.storeFile")
+    )?.trim()?.removeSurrounding("\"").orEmpty()
+val releaseKeystorePassword = (
+    System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        ?: localProps.getProperty("signing.storePassword")
+    )?.trim().orEmpty()
+val releaseKeyAlias = (
+    System.getenv("ANDROID_KEY_ALIAS")
+        ?: localProps.getProperty("signing.keyAlias")
+    )?.trim().orEmpty()
+val releaseKeyPassword = (
+    System.getenv("ANDROID_KEY_PASSWORD")
+        ?: localProps.getProperty("signing.keyPassword")
+    )?.trim().orEmpty()
+
+val hasReleaseSigning = releaseKeystorePath.isNotEmpty() &&
+    releaseKeystorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
+val strictReleaseCheck = (findProperty("strictReleaseCheck") as? String)?.toBooleanStrictOrNull() == true
+if (strictReleaseCheck) {
+    require(releaseAdmobAppId != testAdmobAppId) {
+        "ADMOB_APP_ID must be configured with a production ID when strictReleaseCheck=true."
+    }
+    require(releaseAdmobBannerId != testAdmobBannerId) {
+        "ADMOB_BANNER_ID must be configured with a production ID when strictReleaseCheck=true."
+    }
+    require(hasReleaseSigning) {
+        "Release signing credentials (ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are required when strictReleaseCheck=true."
+    }
+    require(file(releaseKeystorePath).isFile) {
+        "Release keystore file not found at: $releaseKeystorePath"
+    }
+}
+
+val appVersionCode = (findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 6
+val appVersionName = (findProperty("appVersionName") as? String)?.trim()?.ifEmpty { null } ?: "1.2.0"
 
 android {
     namespace = "com.cetap.app"
@@ -35,10 +76,21 @@ android {
         applicationId = "com.cetap.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.2.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -52,14 +104,17 @@ android {
             )
         }
         release {
-            // Configure admob.app.id and admob.banner.id in local.properties (gitignored)
-            // before building release; falls back to official test IDs if unset.
+            // Configure ADMOB_APP_ID / ADMOB_BANNER_ID env vars (CI) or admob.app.id / admob.banner.id
+            // in local.properties (gitignored); strictReleaseCheck=true blocks accidental test IDs.
             manifestPlaceholders["admobAppId"] = releaseAdmobAppId
             buildConfigField(
                 "String",
                 "ADMOB_BANNER_AD_UNIT_ID",
                 "\"$releaseAdmobBannerId\""
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
