@@ -1,0 +1,63 @@
+name: PR Approved → Issue In Review
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  move-issues-to-in-review:
+    name: Move Linked Issue(s) to In Review
+    if: >-
+      github.event.review.state == 'approved' &&
+      github.event.review.user.login == 'henriquebrisola'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Update linked issue statuses to In review
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pr-venv"
+          "$RUNNER_TEMP/pr-venv/bin/pip" install --quiet requests
+          "$RUNNER_TEMP/pr-venv/bin/python" - <<'PY'
+          import os, sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path("scripts/issue_automation").resolve()))
+          from github_client import GitHubClient, extract_linked_issues
+
+          pr_body = os.environ.get("PR_BODY", "")
+          linked = extract_linked_issues(pr_body)
+          if not linked:
+              print("No linked issues found in PR body.")
+              sys.exit(0)
+
+          gh = GitHubClient(repo=os.environ["GITHUB_REPOSITORY"])
+          pr_url = os.environ["PR_URL"]
+          pr_num = os.environ["PR_NUMBER"]
+
+          for issue_num in linked:
+              issue = gh.get_issue(issue_num)
+              if issue.get("state") != "open":
+                  print(f"Issue #{issue_num} is already closed; skipping.")
+                  continue
+              gh.update_issue_status(issue_num, "In review")
+              gh.post_comment(
+                  issue_num,
+                  f"Pull Request #{pr_num} aprovada ({pr_url}). Status atualizado automaticamente para **`In review`**.\n\n"
+                  "Após o merge e validação manual, você pode fechar esta issue para `Done`.",
+              )
+              print(f"Updated issue #{issue_num} status to 'In review'.")
+          PY
