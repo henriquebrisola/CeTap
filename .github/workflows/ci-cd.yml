@@ -35,10 +35,6 @@ on:
         default: ""
         type: string
 
-concurrency:
-  group: ci-cd-${{ github.event_name == 'pull_request' && github.ref || 'main-deploy' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
 
@@ -46,6 +42,9 @@ jobs:
   ci:
     name: Test, Lint & Debug Build
     runs-on: ubuntu-latest
+    concurrency:
+      group: ci-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     outputs:
       should_deploy: ${{ steps.deploy_filter.outputs.should_deploy }}
 
@@ -60,12 +59,20 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          CURRENT_REPO: ${{ github.repository }}
           BEFORE_SHA: ${{ github.event.before }}
           CURRENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            if [ "$PR_HEAD_REPO" = "$CURRENT_REPO" ]; then
+              echo "Same-repo PR detected; enabling Play Store draft deploy."
+              echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "External fork PR detected; skipping Play Store deploy (secrets unavailable)."
+              echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            fi
           elif [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$REF_TYPE" = "tag" ]; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
@@ -106,8 +113,11 @@ jobs:
   deploy:
     name: Build Signed AAB & Upload to Google Play
     needs: ci
-    if: github.event_name != 'pull_request' && needs.ci.outputs.should_deploy == 'true'
+    if: needs.ci.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: play-store-deploy
+      cancel-in-progress: false
     environment: play-${{ inputs.track || 'alpha' }}
 
     steps:
