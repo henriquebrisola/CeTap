@@ -22,13 +22,13 @@ on:
           - beta
           - production
       release_status:
-        description: "Google Play release status (use draft until first production publish)"
+        description: "Google Play release status"
         required: true
-        default: "draft"
+        default: "completed"
         type: choice
         options:
-          - draft
           - completed
+          - draft
       version_code:
         description: "Optional versionCode override (leave empty to auto-increment from Google Play Console)"
         required: false
@@ -124,7 +124,7 @@ jobs:
       version_name: ${{ steps.version.outputs.version_name }}
       release_name: ${{ steps.version.outputs.release_name }}
       track: ${{ inputs.track || 'alpha' }}
-      release_status: ${{ inputs.release_status || 'draft' }}
+      release_status: ${{ inputs.release_status || 'completed' }}
 
     steps:
       - name: Checkout repository
@@ -339,7 +339,7 @@ jobs:
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           mappingFile: app/build/outputs/mapping/release/mapping.txt
           tracks: ${{ inputs.track || 'alpha' }}
-          status: ${{ inputs.release_status || 'draft' }}
+          status: ${{ inputs.release_status || 'completed' }}
           whatsNewDirectory: distribution/whatsnew
           changesNotSentForReview: false
 
