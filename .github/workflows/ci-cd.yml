@@ -206,26 +206,35 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
           chmod 600 "$RUNNER_TEMP/upload-keystore.jks"
 
-      - name: Resolve next versionCode from Google Play Console
+      - name: Resolve next versionCode and releaseName from Google Play Console
         id: version
         env:
           OVERRIDE_VERSION_CODE: ${{ inputs.version_code }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/version_name.txt"
+          import pathlib, re, sys
+          gradle_text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'appVersionName\s*=.*?\?\:\s*"([^"]+)"', gradle_text)
+          if not m:
+              print("::error::Could not parse default appVersionName from app/build.gradle.kts", file=sys.stderr)
+              sys.exit(1)
+          print(m.group(1))
+          PY
+          VERSION_NAME=$(cat "$RUNNER_TEMP/version_name.txt")
+
           if [ -n "$OVERRIDE_VERSION_CODE" ]; then
             if ! [[ "$OVERRIDE_VERSION_CODE" =~ ^[0-9]+$ ]] || [ "$OVERRIDE_VERSION_CODE" -le 0 ]; then
               echo "::error::version_code override must be a positive integer, got '$OVERRIDE_VERSION_CODE'"
               exit 1
             fi
-            echo "Using manual versionCode override: $OVERRIDE_VERSION_CODE"
-            echo "version_code=$OVERRIDE_VERSION_CODE" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          python3 -m venv "$RUNNER_TEMP/play-venv"
-          "$RUNNER_TEMP/play-venv/bin/pip" install --quiet google-auth requests
-          "$RUNNER_TEMP/play-venv/bin/python" - <<'PY'
+            NEXT_CODE="$OVERRIDE_VERSION_CODE"
+            echo "Using manual versionCode override: $NEXT_CODE"
+          else
+            python3 -m venv "$RUNNER_TEMP/play-venv"
+            "$RUNNER_TEMP/play-venv/bin/pip" install --quiet google-auth requests
+            "$RUNNER_TEMP/play-venv/bin/python" - <<'PY' > "$RUNNER_TEMP/next_version_code.txt"
           import json, os, sys
           import requests
           from google.oauth2 import service_account
@@ -266,11 +275,19 @@ jobs:
 
           highest = max(codes) if codes else 0
           next_code = highest + 1
-          print(f"Highest Play Console versionCode found: {highest} -> next versionCode={next_code}")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"version_code={next_code}\n")
+          print(f"Highest Play Console versionCode found: {highest} -> next versionCode={next_code}", file=sys.stderr)
+          print(next_code)
           PY
+            NEXT_CODE=$(cat "$RUNNER_TEMP/next_version_code.txt")
+          fi
+
+          RELEASE_NAME="${NEXT_CODE} (${VERSION_NAME})"
+          echo "Resolved releaseName: $RELEASE_NAME"
+          {
+            echo "version_code=$NEXT_CODE"
+            echo "version_name=$VERSION_NAME"
+            echo "release_name=$RELEASE_NAME"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests and build signed Release AAB
         env:
@@ -312,6 +329,7 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.cetap.app
+          releaseName: ${{ steps.version.outputs.release_name }}
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           mappingFile: app/build/outputs/mapping/release/mapping.txt
           tracks: ${{ inputs.track || 'alpha' }}
