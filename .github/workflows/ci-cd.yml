@@ -119,6 +119,12 @@ jobs:
       group: play-store-deploy
       cancel-in-progress: false
     environment: play-${{ inputs.track || 'alpha' }}
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
+      version_name: ${{ steps.version.outputs.version_name }}
+      release_name: ${{ steps.version.outputs.release_name }}
+      track: ${{ inputs.track || 'alpha' }}
+      release_status: ${{ inputs.release_status || 'draft' }}
 
     steps:
       - name: Checkout repository
@@ -345,9 +351,8 @@ jobs:
           rm -f app/build/outputs/mapping/release/mapping.txt
 
   github-release:
-    name: Create Text-Only GitHub Release (on tag)
+    name: Create Text-Only GitHub Release
     needs: deploy
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -359,10 +364,30 @@ jobs:
       - name: Publish text-only GitHub Release (no binary artifacts attached)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+          VERSION_CODE: ${{ needs.deploy.outputs.version_code }}
+          VERSION_NAME: ${{ needs.deploy.outputs.version_name }}
+          RELEASE_NAME: ${{ needs.deploy.outputs.release_name }}
+          TRACK: ${{ needs.deploy.outputs.track }}
+          RELEASE_STATUS: ${{ needs.deploy.outputs.release_status }}
         run: |
           set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG_NAME="$REF_NAME"
+          else
+            TAG_NAME="v${VERSION_NAME}-build.${VERSION_CODE}"
+          fi
+
+          EXTRA_FLAGS=()
+          if [ "$TRACK" != "production" ] || [ "$RELEASE_STATUS" != "completed" ]; then
+            EXTRA_FLAGS+=("--prerelease")
+          fi
+
           {
+            echo "Google Play: \`${TRACK}\` (\`${RELEASE_STATUS}\`) • \`versionCode: ${VERSION_CODE}\`"
+            echo ""
             echo "## Português (pt-BR)"
             cat distribution/whatsnew/whatsnew-pt-BR
             echo ""
@@ -371,5 +396,7 @@ jobs:
           } > "$RUNNER_TEMP/release-notes.md"
 
           gh release create "$TAG_NAME" \
-            --title "CeTap $TAG_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+            --target "$TARGET_SHA" \
+            --title "$RELEASE_NAME" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${EXTRA_FLAGS[@]}"
