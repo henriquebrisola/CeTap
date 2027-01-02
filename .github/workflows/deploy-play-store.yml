@@ -27,8 +27,14 @@ on:
         default: ""
         type: string
   push:
+    branches:
+      - main
     tags:
       - "v*.*.*"
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".gitignore"
 
 concurrency:
   group: deploy-play-store
